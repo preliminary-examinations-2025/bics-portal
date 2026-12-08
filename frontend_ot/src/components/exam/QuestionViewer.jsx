@@ -338,15 +338,16 @@ export const QuestionViewer = ({
           </div>
         )}
 
-        {/* Coding & Web questions: Render description in blue container */}
+        {/* Coding & Web questions: Render description on white background; boxed style reserved for code fences & I/O snippets */}
         {currentQuestion.type !== 'mcq' && currentQuestion.type !== 'scc' && currentQuestion.type !== 'mcc' && (
           <div style={{ zIndex: 11, display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ backgroundColor: '#f0f9ff', padding: '16px', border: '1px solid #bae6fd', borderRadius: '6px', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
-              <RichText
-                text={currentQuestion.description || currentQuestion.questionText || ''}
-                style={{ fontSize: '10pt', color: '#0f172a', lineHeight: '1.7' }}
-              />
-            </div>
+            {(currentQuestion.description || currentQuestion.questionText || currentQuestion.statement) && (
+              <div style={{ fontSize: '10pt', lineHeight: '1.7', color: '#334155', position: 'relative', zIndex: 11 }}>
+                <RichText
+                  text={currentQuestion.description || currentQuestion.questionText || currentQuestion.statement}
+                />
+              </div>
+            )}
 
             {currentQuestion.testCases?.length > 0 && (
               <div>
