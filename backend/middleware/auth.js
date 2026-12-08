@@ -66,7 +66,8 @@ const FORBIDDEN_HTML_PAGE = `<!DOCTYPE html>
  * Attaches decoded claims to req.user if valid.
  */
 const authenticateToken = (req, res, next) => {
-    if (req.user) {
+    // Only bypass if authenticated via a full portal JWT; exam-token sessions must not bypass portal routes like /scan
+    if (req.user && !req.isExamTokenAuth) {
         return next();
     }
     const authHeader = req.headers['authorization'];

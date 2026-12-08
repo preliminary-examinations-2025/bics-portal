@@ -10,6 +10,126 @@ const { isBicsId, isMongoId, toBicsId, toMongoId, resolveToObjectId } = require(
 const { requireAuth } = require('../middleware/auth');
 const { evaluateEirfIncident } = require('../services/eirfEvaluator');
 
+const PRE_EXAM_EVENT_TYPES = new Set([
+    'CONSENT_ACCEPTED',
+    'PROCTORING_ALLOWED',
+    'PRECHECK_PASSED',
+    'BIOMETRIC_VERIFIED',
+    'CAM_GRANTED',
+    'MIC_GRANTED'
+]);
+const MAX_PRE_EXAM_WINDOW_MS = 30 * 60 * 1000;
+
+function parseValidDateMs(val) {
+    if (val === undefined || val === null || val === '') return NaN;
+    const ms = val instanceof Date ? val.getTime() : new Date(val).getTime();
+    return Number.isFinite(ms) ? ms : NaN;
+}
+
+/**
+ * Sanitizes and bounds a proctoring event's timestamp, startTime, endTime, and durationSeconds.
+ * Exempts pre-exam consent/onboarding events up to 30m prior to startedAt.
+ * If startedAt/serverNow bounds are missing or invalid, skips clamping (rejecting only invalid dates).
+ */
+function sanitizeProctoringEvent(ev = {}, startedAt = null, serverNow = null, options = {}) {
+    const type = ev.type;
+    const isOfflineEvent = Boolean(options.isOfflineEvent ?? ev.isOfflineEvent);
+    const clientElapsedMs = options.clientElapsedMs ?? ev.clientElapsedMs;
+
+    const startedAtMs = parseValidDateMs(startedAt);
+    const serverNowMs = parseValidDateMs(serverNow);
+    const hasValidBounds = Number.isFinite(startedAtMs) && Number.isFinite(serverNowMs) && serverNowMs >= startedAtMs;
+
+    const parsedTsMs = parseValidDateMs(ev.timestamp);
+    const parsedStartMs = parseValidDateMs(ev.startTime);
+    const parsedEndMs = parseValidDateMs(ev.endTime);
+
+    const isPreExamEvent = PRE_EXAM_EVENT_TYPES.has(type);
+
+    if (!hasValidBounds) {
+        const safeTsMs = Number.isFinite(parsedTsMs)
+            ? parsedTsMs
+            : (Number.isFinite(parsedStartMs) ? parsedStartMs : Date.now());
+        const result = { ...ev, timestamp: new Date(safeTsMs) };
+        if (ev.startTime !== undefined && ev.startTime !== null) {
+            result.startTime = Number.isFinite(parsedStartMs) ? new Date(parsedStartMs) : new Date(safeTsMs);
+        }
+        if (ev.endTime !== undefined && ev.endTime !== null) {
+            result.endTime = Number.isFinite(parsedEndMs) ? new Date(parsedEndMs) : new Date(safeTsMs);
+        }
+        if (ev.durationSeconds !== undefined) {
+            const rawDur = Number(ev.durationSeconds);
+            result.durationSeconds = Number.isFinite(rawDur) && rawDur >= 0 ? rawDur : 0;
+        }
+        return result;
+    }
+
+    const minAllowedMs = isPreExamEvent ? (startedAtMs - MAX_PRE_EXAM_WINDOW_MS) : startedAtMs;
+    const maxElapsedSec = Math.max(0, Math.round((serverNowMs - startedAtMs) / 1000));
+
+    let clampedTsMs = serverNowMs;
+    if (type === 'TEST_STARTED') {
+        clampedTsMs = startedAtMs;
+    } else if (isPreExamEvent) {
+        if (Number.isFinite(parsedTsMs) && parsedTsMs >= minAllowedMs && parsedTsMs <= serverNowMs) {
+            clampedTsMs = parsedTsMs;
+        } else {
+            clampedTsMs = startedAtMs;
+        }
+    } else if (isOfflineEvent && typeof clientElapsedMs === 'number' && Number.isFinite(clientElapsedMs)) {
+        clampedTsMs = startedAtMs + Math.max(0, clientElapsedMs);
+    } else if (options.preferServerNow) {
+        clampedTsMs = serverNowMs;
+    } else if (Number.isFinite(parsedTsMs)) {
+        clampedTsMs = parsedTsMs;
+    } else {
+        clampedTsMs = serverNowMs;
+    }
+
+    clampedTsMs = Math.max(minAllowedMs, Math.min(serverNowMs, clampedTsMs));
+    const authoritativeTimestamp = new Date(clampedTsMs);
+
+    const rawDur = Number(ev.durationSeconds);
+    const validatedDurationSec = Number.isFinite(rawDur)
+        ? Math.max(0, Math.min(rawDur, isPreExamEvent ? 0 : maxElapsedSec))
+        : 0;
+
+    let eventEndTime = ev.endTime === null ? null : undefined;
+    if (options.defaultBounds || (ev.endTime !== undefined && ev.endTime !== null)) {
+        const rawEndMs = Number.isFinite(parsedEndMs) ? parsedEndMs : clampedTsMs;
+        const clampedEndMs = Math.max(minAllowedMs, Math.min(serverNowMs, rawEndMs));
+        eventEndTime = new Date(options.preferServerNow ? clampedTsMs : clampedEndMs);
+    }
+
+    const endAnchorMs = eventEndTime ? eventEndTime.getTime() : clampedTsMs;
+
+    let eventStartTime = ev.startTime === null ? null : undefined;
+    if (options.defaultBounds || (ev.startTime !== undefined && ev.startTime !== null)) {
+        if (validatedDurationSec > 0 && options.preferServerNow) {
+            eventStartTime = new Date(Math.max(minAllowedMs, endAnchorMs - (validatedDurationSec * 1000)));
+        } else if (Number.isFinite(parsedStartMs)) {
+            eventStartTime = new Date(Math.max(minAllowedMs, Math.min(endAnchorMs, parsedStartMs)));
+        } else if (validatedDurationSec > 0) {
+            eventStartTime = new Date(Math.max(minAllowedMs, endAnchorMs - (validatedDurationSec * 1000)));
+        } else {
+            eventStartTime = authoritativeTimestamp;
+        }
+    }
+
+    if (eventStartTime instanceof Date && eventEndTime instanceof Date && eventEndTime.getTime() < eventStartTime.getTime()) {
+        eventEndTime = new Date(eventStartTime.getTime());
+    }
+
+    const sanitized = {
+        ...ev,
+        timestamp: authoritativeTimestamp,
+        durationSeconds: validatedDurationSec
+    };
+    if (eventStartTime !== undefined) sanitized.startTime = eventStartTime;
+    if (eventEndTime !== undefined) sanitized.endTime = eventEndTime;
+    return sanitized;
+}
+
 function isSubmissionOwnerForUser(user, submission) {
     if (!user || !submission) return false;
     if (user.role === 'admin' || user.role === 'superadmin' || user.isAdmin) return true;
@@ -91,52 +211,34 @@ router.post('/event/:submissionId', requireAuth, async (req, res) => {
                     submission.proctoringLog = submission.proctoringLog || { fullscreenExits: 0, tabSwitches: 0, webcamStatus: 'active' };
                     submission.proctoringLog.events = submission.proctoringLog.events || [];
 
-                    // Authoritative Server-Clock Anchoring (Never trust client machine clock for violations)
+                    if (type === 'TEST_STARTED' && submission.proctoringLog.events.some(e => e.type === 'TEST_STARTED')) {
+                        return res.json({ success: true, deduped: true });
+                    }
+
                     const serverNow = new Date();
-                    const serverNowMs = serverNow.getTime();
-                    const startedAtMs = submission.startedAt ? new Date(submission.startedAt).getTime() : serverNowMs;
-
-                    let authoritativeTimestamp = serverNow;
-                    const isPreExamConsentEvent = (type === 'CONSENT_ACCEPTED' || type === 'PROCTORING_ALLOWED');
-
-                    if (type === 'TEST_STARTED') {
-                        const hasStarted = submission.proctoringLog.events.some(e => e.type === 'TEST_STARTED');
-                        if (hasStarted) {
-                            return res.json({ success: true, deduped: true });
+                    const sanitizedEvent = sanitizeProctoringEvent(
+                        {
+                            type,
+                            details,
+                            timestamp: req.body?.timestamp,
+                            startTime,
+                            endTime,
+                            durationSeconds
+                        },
+                        submission.startedAt || serverNow,
+                        serverNow,
+                        {
+                            preferServerNow: true,
+                            defaultBounds: true,
+                            isOfflineEvent: req.body?.isOfflineEvent,
+                            clientElapsedMs: req.body?.clientElapsedMs
                         }
-                        authoritativeTimestamp = new Date(startedAtMs);
-                    } else if (isPreExamConsentEvent) {
-                        // Preserve authentic client timestamp for pre-exam consent / permission events
-                        // Must be within reasonable pre-exam window (up to 30 min before start, and not in future)
-                        const clientTimestamp = (req.body && req.body.timestamp) ? new Date(req.body.timestamp).getTime() : NaN;
-                        const MAX_PRE_EXAM_WINDOW_MS = 30 * 60 * 1000;
-                        if (!isNaN(clientTimestamp) && clientTimestamp >= (startedAtMs - MAX_PRE_EXAM_WINDOW_MS) && clientTimestamp <= serverNowMs) {
-                            authoritativeTimestamp = new Date(clientTimestamp);
-                        } else {
-                            authoritativeTimestamp = new Date(startedAtMs);
-                        }
-                    } else if (req.body.isOfflineEvent && typeof req.body.clientElapsedMs === 'number') {
-                        authoritativeTimestamp = new Date(startedAtMs + Math.max(0, req.body.clientElapsedMs));
-                    } else {
-                        authoritativeTimestamp = serverNow;
-                    }
-
-                    // Strictly clamp in-exam violation timestamps: cannot precede startedAt, and cannot exceed serverNow
-                    if (!isPreExamConsentEvent) {
-                        if (authoritativeTimestamp.getTime() < startedAtMs) {
-                            authoritativeTimestamp = new Date(startedAtMs);
-                        }
-                        if (authoritativeTimestamp.getTime() > serverNowMs) {
-                            authoritativeTimestamp = serverNow;
-                        }
-                    }
-
+                    );
+                    const authoritativeTimestamp = sanitizedEvent.timestamp;
                     const eventTimeMs = authoritativeTimestamp.getTime();
-                    const validatedDurationSec = Math.max(0, Math.min(Number(durationSeconds || 0), Math.round((serverNowMs - startedAtMs) / 1000)));
-                    const eventEndTime = authoritativeTimestamp;
-                    const eventStartTime = validatedDurationSec > 0
-                        ? new Date(authoritativeTimestamp.getTime() - (validatedDurationSec * 1000))
-                        : (startTime ? new Date(Math.max(startedAtMs, Math.min(eventTimeMs, new Date(startTime).getTime()))) : authoritativeTimestamp);
+                    const validatedDurationSec = sanitizedEvent.durationSeconds;
+                    const eventStartTime = sanitizedEvent.startTime;
+                    const eventEndTime = sanitizedEvent.endTime;
 
                     // Deduplicate: If an event with identical type and details was logged within 4 seconds, skip appending
                     const isDuplicate = submission.proctoringLog.events.some(existing => {
@@ -230,52 +332,34 @@ router.post('/event/:submissionId', requireAuth, async (req, res) => {
             submission.proctoringLog = submission.proctoringLog || { fullscreenExits: 0, tabSwitches: 0, webcamStatus: 'active' };
             submission.proctoringLog.events = submission.proctoringLog.events || [];
 
-            // Authoritative Server-Clock Anchoring (Never trust client machine clock for violations)
+            if (type === 'TEST_STARTED' && submission.proctoringLog.events.some(e => e.type === 'TEST_STARTED')) {
+                return res.json({ success: true, deduped: true });
+            }
+
             const serverNow = new Date();
-            const serverNowMs = serverNow.getTime();
-            const startedAtMs = submission.startedAt ? new Date(submission.startedAt).getTime() : serverNowMs;
-
-            let authoritativeTimestamp = serverNow;
-            const isPreExamConsentEvent = (type === 'CONSENT_ACCEPTED' || type === 'PROCTORING_ALLOWED');
-
-            if (type === 'TEST_STARTED') {
-                const hasStarted = submission.proctoringLog.events.some(e => e.type === 'TEST_STARTED');
-                if (hasStarted) {
-                    return res.json({ success: true, deduped: true });
+            const sanitizedEvent = sanitizeProctoringEvent(
+                {
+                    type,
+                    details,
+                    timestamp: req.body?.timestamp,
+                    startTime,
+                    endTime,
+                    durationSeconds
+                },
+                submission.startedAt || serverNow,
+                serverNow,
+                {
+                    preferServerNow: true,
+                    defaultBounds: true,
+                    isOfflineEvent: req.body?.isOfflineEvent,
+                    clientElapsedMs: req.body?.clientElapsedMs
                 }
-                authoritativeTimestamp = new Date(startedAtMs);
-            } else if (isPreExamConsentEvent) {
-                // Preserve authentic client timestamp for pre-exam consent / permission events
-                // Must be within reasonable pre-exam window (up to 30 min before start, and not in future)
-                const clientTimestamp = (req.body && req.body.timestamp) ? new Date(req.body.timestamp).getTime() : NaN;
-                const MAX_PRE_EXAM_WINDOW_MS = 30 * 60 * 1000;
-                if (!isNaN(clientTimestamp) && clientTimestamp >= (startedAtMs - MAX_PRE_EXAM_WINDOW_MS) && clientTimestamp <= serverNowMs) {
-                    authoritativeTimestamp = new Date(clientTimestamp);
-                } else {
-                    authoritativeTimestamp = new Date(startedAtMs);
-                }
-            } else if (req.body.isOfflineEvent && typeof req.body.clientElapsedMs === 'number') {
-                authoritativeTimestamp = new Date(startedAtMs + Math.max(0, req.body.clientElapsedMs));
-            } else {
-                authoritativeTimestamp = serverNow;
-            }
-
-            // Strictly clamp in-exam violation timestamps: cannot precede startedAt, and cannot exceed serverNow
-            if (!isPreExamConsentEvent) {
-                if (authoritativeTimestamp.getTime() < startedAtMs) {
-                    authoritativeTimestamp = new Date(startedAtMs);
-                }
-                if (authoritativeTimestamp.getTime() > serverNowMs) {
-                    authoritativeTimestamp = serverNow;
-                }
-            }
-
+            );
+            const authoritativeTimestamp = sanitizedEvent.timestamp;
             const eventTimeMs = authoritativeTimestamp.getTime();
-            const validatedDurationSec = Math.max(0, Math.min(Number(durationSeconds || 0), Math.round((serverNowMs - startedAtMs) / 1000)));
-            const eventEndTime = authoritativeTimestamp;
-            const eventStartTime = validatedDurationSec > 0
-                ? new Date(authoritativeTimestamp.getTime() - (validatedDurationSec * 1000))
-                : (startTime ? new Date(Math.max(startedAtMs, Math.min(eventTimeMs, new Date(startTime).getTime()))) : authoritativeTimestamp);
+            const validatedDurationSec = sanitizedEvent.durationSeconds;
+            const eventStartTime = sanitizedEvent.startTime;
+            const eventEndTime = sanitizedEvent.endTime;
 
             // Deduplicate: If an event with identical type and details was logged within 4 seconds, skip appending
             const isDuplicate = submission.proctoringLog.events.some(existing => {
@@ -593,5 +677,8 @@ router.post('/snapshot/:submissionId', requireAuth, async (req, res) => {
         return res.status(500).json({ error: e.message || "Failed to process proctoring snapshot." });
     }
 });
+
+router.PRE_EXAM_EVENT_TYPES = PRE_EXAM_EVENT_TYPES;
+router.sanitizeProctoringEvent = sanitizeProctoringEvent;
 
 module.exports = router;

@@ -896,7 +896,11 @@ export default function StudentProctorDashboard({ sub, onClose, fetchLiveSubmiss
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
                   <div>
                     <h4 style={{ fontSize: '10pt', fontWeight: '700', color: '#002147', margin: 0 }}>Candidate Session Profile</h4>
-                    <span style={{ fontSize: '8pt', color: '#64748b' }}>Exam: {sub.testTitle} • Started: {new Date(sub.startedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</span>
+                    <span style={{ fontSize: '8pt', color: '#64748b' }}>
+                      Exam: {sub.testTitle} • Started: {new Date(sub.startedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+                      {sub.submittedAt ? ` • Submitted: ${new Date(sub.submittedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST` : ''}
+                      {sub.receivedAt ? ` • Received: ${new Date(sub.receivedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST` : ''}
+                    </span>
                   </div>
                   
                   <span style={{

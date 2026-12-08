@@ -480,7 +480,7 @@ function sanitizeQuestionForCandidate(q) {
  * 3. Enforces a monotonic high-water mark: counters can ONLY increase, never decrease,
  *    blocking client-side attempts to zero out violations during final submit.
  */
-function reconcileProctoringLog(existingLog = {}, incomingLog = {}) {
+function reconcileProctoringLog(existingLog = {}, incomingLog = {}, startedAt = null, serverNow = null) {
     const rawExisting = (existingLog && typeof existingLog.toObject === 'function') 
         ? existingLog.toObject() 
         : (existingLog || {});
@@ -489,8 +489,11 @@ function reconcileProctoringLog(existingLog = {}, incomingLog = {}) {
 
     // 1. Merge incoming events cleanly without duplicates (Sliding 4-second deduplication window)
     if (incomingLog && Array.isArray(incomingLog.events) && incomingLog.events.length > 0) {
-        incomingLog.events.forEach(ev => {
-            if (!ev || !ev.type) return;
+        incomingLog.events.forEach(rawEv => {
+            if (!rawEv || !rawEv.type) return;
+            const ev = proctoringRouter.sanitizeProctoringEvent
+                ? proctoringRouter.sanitizeProctoringEvent(rawEv, startedAt, serverNow)
+                : rawEv;
             const evTime = new Date(ev.timestamp || ev.startTime || Date.now()).getTime();
 
             // Strict deduplication:
@@ -707,8 +710,8 @@ router.post('/precheck', requireAuth, async (req, res) => {
 const activeBiometricChallenges = new Map();
 
 // 2.6 Server-Issued Active Biometric Challenge (Phase 2)
-// Uses authenticateToken (soft auth) — candidate may not have exam token yet at biometric gate stage
-router.get('/biometrics/challenge', authenticateToken, (req, res) => {
+// Uses requireAuth so both initial portal JWT sessions and OT x-exam-token sessions pass cleanly
+router.get('/biometrics/challenge', requireAuth, (req, res) => {
     const CHALLENGE_ACTIONS = [
         { action: 'TURN_LEFT', instruction: 'Slowly turn your head slightly to the left', targetDurationMs: 1200 },
         { action: 'TURN_RIGHT', instruction: 'Slowly turn your head slightly to the right', targetDurationMs: 1200 },
@@ -1308,6 +1311,7 @@ router.post('/heartbeat/:submissionId', requireAuth, async (req, res) => {
 
     try {
         const now = new Date();
+        const serverTimestamp = now.getTime();
         const existingSub = await findActiveSubmissionByParam(submissionId, '_id id candidateId studentId lastHeartbeatAt status startedAt testId');
         if (!existingSub) return res.status(404).json({ error: "Submission session not found" });
 
@@ -1324,7 +1328,7 @@ router.post('/heartbeat/:submissionId', requireAuth, async (req, res) => {
                 const isServerRebootGap = prevHeartbeat && prevHeartbeat < serverBootTime;
 
                 const updateOps = {
-                    $set: { lastHeartbeatAt: now }
+                    $set: { lastHeartbeatAt: now, lastCheckpointServerTime: serverTimestamp }
                 };
 
                 // Rule 3: Heartbeat gap >= 20s (4 missed 5s pulses = 15s downtime) confirms sustained candidate network disconnection
@@ -1364,7 +1368,6 @@ router.post('/heartbeat/:submissionId', requireAuth, async (req, res) => {
                 remainingSeconds = Math.max(0, Math.round((expiresAtMs - now.getTime()) / 1000));
             }
 
-            const serverTimestamp = now.getTime();
             const checkpointToken = crypto
                 .createHmac('sha256', process.env.JWT_SECRET || 'bics_exam_audit_secret')
                 .update(`${existingSub._id || existingSub.id}:${serverTimestamp}:${sub.status}`)
@@ -1392,6 +1395,7 @@ router.post('/heartbeat/:submissionId', requireAuth, async (req, res) => {
                 const serverBootTime = Date.now() - (process.uptime() * 1000);
                 const isServerRebootGap = prevHeartbeat && prevHeartbeat < serverBootTime;
                 sub.lastHeartbeatAt = now;
+                sub.lastCheckpointServerTime = serverTimestamp;
 
                 if (!isServerRebootGap && gapMs >= 20000) {
                     const gapSeconds = Math.round(gapMs / 1000);
@@ -1426,7 +1430,6 @@ router.post('/heartbeat/:submissionId', requireAuth, async (req, res) => {
                 remainingSeconds = Math.max(0, Math.round((expiresAtMs - now.getTime()) / 1000));
             }
 
-            const serverTimestamp = now.getTime();
             const checkpointToken = crypto
                 .createHmac('sha256', process.env.JWT_SECRET || 'bics_exam_audit_secret')
                 .update(`${existingSub._id || existingSub.id}:${serverTimestamp}:${sub.status}`)
@@ -1769,7 +1772,7 @@ const handleDraftSave = async (req, res) => {
             }
 
             if (proctoringLog) {
-                updateFields.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog);
+                updateFields.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog, submission.startedAt, now);
             }
 
             // Atomic update prevents Mongoose VersionError (__v) collisions with concurrent heartbeats/proctoring logs
@@ -1810,7 +1813,7 @@ const handleDraftSave = async (req, res) => {
             }
 
             if (proctoringLog) {
-                jsonSub.proctoringLog = reconcileProctoringLog(jsonSub.proctoringLog || {}, proctoringLog);
+                jsonSub.proctoringLog = reconcileProctoringLog(jsonSub.proctoringLog || {}, proctoringLog, jsonSub.startedAt, now);
             }
 
             jsonSub.lastHeartbeatAt = now;
@@ -2195,12 +2198,13 @@ router.post('/beacon-disconnect', express.json({ type: ['application/json', 'tex
             if (submission.status === 'started') {
                 submission.status = 'auto-submitted';
                 submission.submittedAt = new Date();
+                submission.receivedAt = submission.submittedAt;
                 submission.submissionReason = 'disconnect_beacon';
                 if (answers && Array.isArray(answers) && answers.length > 0) {
                     submission.answers = sanitizeBeaconAnswers(answers);
                 }
                 if (proctoringLog) {
-                    submission.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog);
+                    submission.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog, submission.startedAt, new Date());
                 }
                 if (!submission.proctoringLog) submission.proctoringLog = {};
                 if (!submission.proctoringLog.events) submission.proctoringLog.events = [];
@@ -2276,12 +2280,13 @@ router.post('/beacon-disconnect', express.json({ type: ['application/json', 'tex
             if (sub && sub.status === 'started') {
                 sub.status = 'auto-submitted';
                 sub.submittedAt = new Date();
+                sub.receivedAt = sub.submittedAt;
                 sub.submissionReason = 'disconnect_beacon';
                 if (answers && Array.isArray(answers) && answers.length > 0) {
                     sub.answers = sanitizeBeaconAnswers(answers);
                 }
                 if (proctoringLog) {
-                    sub.proctoringLog = reconcileProctoringLog(sub.proctoringLog || {}, proctoringLog);
+                    sub.proctoringLog = reconcileProctoringLog(sub.proctoringLog || {}, proctoringLog, sub.startedAt, new Date());
                 }
                 if (!sub.proctoringLog) sub.proctoringLog = {};
                 if (!sub.proctoringLog.events) sub.proctoringLog.events = [];
@@ -2561,6 +2566,93 @@ router.post('/verify-token', async (req, res) => {
     }
 });
 
+/**
+ * Evaluates authoritative exam deadlines, offline cryptographic checkpoints (matched against
+ * dedicated lastCheckpointServerTime), overtime overrides, transit-latency capping (45s),
+ * and server wire arrival recording (receivedAt) uniformly across Mongo and JSON stores.
+ */
+function applyAuthoritativeSubmitTiming(submission, test, reqBody, { submissionId, isFinalSubmission, status, nowMs }) {
+    const startedAtMs = new Date(submission.startedAt || nowMs).getTime();
+    const allowedDurationMs = (test?.duration || submission.durationMinutes || 60) * 60 * 1000;
+    const examDeadlineMs = startedAtMs + allowedDurationMs;
+    const GRACE_PERIOD_MS = 180 * 1000; // 3 minutes network/sync buffer
+
+    // Cryptographic Server-Clock Validation for Offline Sync / Delayed Submissions
+    let completionTimeMs = nowMs;
+    if (reqBody.isOfflineSync && reqBody.lastCheckpointToken && reqBody.lastCheckpointServerTime) {
+        const checkpointServerTime = Number(reqBody.lastCheckpointToken ? reqBody.lastCheckpointServerTime : NaN);
+        const recordedCheckpointMs = Number(submission.lastCheckpointServerTime);
+
+        // Require exact match against dedicated checkpoint field persisted by /heartbeat
+        // (immune to draft-save overwrites on lastHeartbeatAt; requires zero tolerance)
+        const isCheckpointTemporallyValid =
+            Number.isFinite(recordedCheckpointMs) &&
+            checkpointServerTime === recordedCheckpointMs &&
+            checkpointServerTime >= startedAtMs &&
+            checkpointServerTime <= nowMs;
+
+        if (isCheckpointTemporallyValid) {
+            const expectedToken = crypto
+                .createHmac('sha256', process.env.JWT_SECRET || 'bics_exam_audit_secret')
+                .update(`${submission._id || submission.id}:${checkpointServerTime}:started`)
+                .digest('hex');
+
+            if (expectedToken === reqBody.lastCheckpointToken) {
+                const wallTimeSinceCheckpointMs = Math.max(0, nowMs - checkpointServerTime);
+                const clientReportedElapsedMs = Math.max(0, Number(reqBody.elapsedSinceCheckpointMs) || 0);
+                const verifiedElapsedSinceCheckpointMs = Math.min(clientReportedElapsedMs, wallTimeSinceCheckpointMs);
+                const verifiedCompletionTimeMs = checkpointServerTime + verifiedElapsedSinceCheckpointMs;
+                const anchoredElapsedMs = verifiedCompletionTimeMs - startedAtMs;
+                if (anchoredElapsedMs > 0 && verifiedCompletionTimeMs <= nowMs) {
+                    completionTimeMs = verifiedCompletionTimeMs;
+                    console.log(`[CRYPTOGRAPHIC SERVER TIME VERIFIED] Submission ${submissionId} completion anchored to server clock: ${Math.round(anchoredElapsedMs / 1000)}s elapsed.`);
+                }
+            } else {
+                console.warn(`[CHECKPOINT SIGNATURE INVALID] Checkpoint token mismatch for submission ${submissionId}. Falling back to standard server clock.`);
+            }
+        } else {
+            console.warn(`[CHECKPOINT REPLAY DETECTED] Stale or out-of-order checkpoint rejected for submission ${submissionId} (checkpoint: ${checkpointServerTime}, recorded: ${submission.lastCheckpointServerTime}).`);
+        }
+    }
+
+    const elapsedMs = completionTimeMs - startedAtMs;
+
+    if (isFinalSubmission && elapsedMs > allowedDurationMs + GRACE_PERIOD_MS) {
+        const overtimeSec = Math.round((elapsedMs - allowedDurationMs) / 1000);
+        console.warn(`[EXAM DEADLINE EXCEEDED] Submission ${submissionId} submitted ${overtimeSec}s past deadline. Overriding status to auto-submitted.`);
+        submission.status = 'auto-submitted';
+        submission.submissionReason = 'overtime_exceeded';
+        if (!submission.proctoringLog) submission.proctoringLog = {};
+        if (!submission.proctoringLog.events) submission.proctoringLog.events = [];
+        submission.proctoringLog.events.push({
+            timestamp: new Date(examDeadlineMs),
+            type: 'OVERTIME_SUBMISSION',
+            details: `Submission completed ${overtimeSec}s after allowed duration deadline. Auto-finalized by server.`
+        });
+    }
+
+    // Authoritative Server-Clock Duration Capping & Wire Receipt Audit Trail:
+    // Record raw server arrival time in receivedAt on all finalizing requests.
+    // Transit latency capping ONLY applies to timer_completed / auto-submitted payloads within 45s.
+    // Manual submissions always retain their true arrival time so genuine lateness is never masked.
+    const TRANSIT_LATENCY_BUDGET_MS = 45 * 1000;
+    let effectiveSubmittedAtMs = completionTimeMs;
+    if (isFinalSubmission) {
+        submission.receivedAt = new Date(nowMs);
+        const isTimerExpired = submission.status === 'auto-submitted' || submission.submissionReason === 'timer_completed';
+        const isWithinTransitBudget = effectiveSubmittedAtMs >= examDeadlineMs && effectiveSubmittedAtMs <= (examDeadlineMs + TRANSIT_LATENCY_BUDGET_MS);
+
+        if (isTimerExpired && isWithinTransitBudget) {
+            effectiveSubmittedAtMs = examDeadlineMs;
+        }
+        effectiveSubmittedAtMs = Math.max(startedAtMs, Math.min(nowMs, effectiveSubmittedAtMs));
+        submission.submittedAt = new Date(effectiveSubmittedAtMs);
+    } else if (status !== 'started') {
+        submission.receivedAt = new Date(nowMs);
+        submission.submittedAt = new Date(Math.max(startedAtMs, Math.min(nowMs, effectiveSubmittedAtMs)));
+    }
+}
+
 // 7. Submit exam answers
 router.post('/submit', requireAuth, async (req, res) => {
     const { submissionId, answers, proctoringLog, status, submissionReason } = req.body;
@@ -2591,19 +2683,22 @@ router.post('/submit', requireAuth, async (req, res) => {
                         return res.status(403).json({ error: "Access denied: You cannot submit another candidate's examination." });
                     }
 
+                    const test = await TestConfigModel.findOne({ _id: submission.testId, isDeleted: { $ne: true } });
+                    const nowMs = Date.now();
+
                     // Hard Immutability: If exam is already finalized or reaped, strictly reject answer tampering with 409 Conflict
-                    // EXCEPTION: If submission was auto-submitted due to dead_man_reaper or disconnect_timeout,
-                    // reverse the reap ONLY IF candidate returns within the immediate statutory buffer (<= 180s past deadline)
+                    // EXCEPTION: Reversal window (<= 180s past deadline) applies to mid-exam disconnect_timeout auto-submissions;
+                    // post-exam dead_man_reaper (fires >= deadline + 15m with 180s idle limit) remains permanently locked with 409.
                     const isReapedByServer = submission.status === 'auto-submitted' && 
                         (submission.submissionReason === 'dead_man_reaper' || submission.submissionReason === 'disconnect_timeout');
 
                     if (['submitted', 'auto-submitted', 'evaluated'].includes(submission.status)) {
                         if (isReapedByServer) {
-                            const subStartMs = new Date(submission.startedAt || Date.now()).getTime();
-                            const subDurMs = ((Number(test?.duration || 60)) * 60 * 1000);
+                            const subStartMs = new Date(submission.startedAt || nowMs).getTime();
+                            const subDurMs = Number(test?.duration || submission.durationMinutes || 60) * 60 * 1000;
                             const subDeadlineMs = subStartMs + subDurMs;
                             const REAP_REVERSAL_MAX_BUFFER_MS = 180 * 1000;
-                            if (Date.now() <= subDeadlineMs + REAP_REVERSAL_MAX_BUFFER_MS) {
+                            if (nowMs <= subDeadlineMs + REAP_REVERSAL_MAX_BUFFER_MS) {
                                 console.log(`[SUBMISSION REAP REVERSED] Accepting genuine cached submission for ${submissionId} previously marked as ${submission.submissionReason}`);
                                 submission.status = 'started';
                             } else {
@@ -2682,96 +2777,22 @@ router.post('/submit', requireAuth, async (req, res) => {
                     }
 
                     if (proctoringLog) {
-                        submission.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog);
+                        submission.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog, submission.startedAt, new Date(nowMs));
                     }
 
-                    const test = await TestConfigModel.findOne({ _id: submission.testId, isDeleted: { $ne: true } });
                     const ALLOWED_STATUSES = ['started', 'submitted', 'auto-submitted'];
                     if (submission.status === 'started' || isFinalSubmission) {
                         submission.status = ALLOWED_STATUSES.includes(status) ? status : 'submitted';
                     }
                     submission.submissionReason = submissionReason || (submission.status === 'auto-submitted' ? 'system_auto' : 'manual');
-                    submission.lastHeartbeatAt = new Date();
+                    submission.lastHeartbeatAt = new Date(nowMs);
 
-                    const startedAtMs = new Date(submission.startedAt || Date.now()).getTime();
-                    const allowedDurationMs = (test.duration || 60) * 60 * 1000;
-                    const examDeadlineMs = startedAtMs + allowedDurationMs;
-                    const GRACE_PERIOD_MS = 180 * 1000; // 3 minutes network/sync buffer
-                    const nowMs = Date.now();
-
-                    // Cryptographic Server-Clock Validation for Offline Sync / Delayed Submissions
-                    let completionTimeMs = nowMs;
-                    if (req.body.isOfflineSync && req.body.lastCheckpointToken && req.body.lastCheckpointServerTime) {
-                        const checkpointServerTime = Number(req.body.lastCheckpointServerTime);
-                        const lastHbMs = new Date(submission.lastHeartbeatAt || submission.startedAt || 0).getTime();
-                        
-                        // Checkpoint cannot precede startedAt or exceed current server time
-                        // And cannot be an arbitrary old token if server received recent heartbeats (within 60s tolerance)
-                        const isCheckpointTemporallyValid = checkpointServerTime >= startedAtMs && 
-                            checkpointServerTime <= nowMs && 
-                            (checkpointServerTime >= lastHbMs - 60000);
-
-                        if (isCheckpointTemporallyValid) {
-                            const expectedToken = crypto
-                                .createHmac('sha256', process.env.JWT_SECRET || 'bics_exam_audit_secret')
-                                .update(`${submission._id || submission.id}:${checkpointServerTime}:started`)
-                                .digest('hex');
-
-                            if (expectedToken === req.body.lastCheckpointToken) {
-                                const wallTimeSinceCheckpointMs = Math.max(0, nowMs - checkpointServerTime);
-                                const clientReportedElapsedMs = Math.max(0, Number(req.body.elapsedSinceCheckpointMs) || 0);
-                                const verifiedElapsedSinceCheckpointMs = Math.min(clientReportedElapsedMs, wallTimeSinceCheckpointMs);
-                                const verifiedCompletionTimeMs = checkpointServerTime + verifiedElapsedSinceCheckpointMs;
-                                const anchoredElapsedMs = verifiedCompletionTimeMs - startedAtMs;
-                                if (anchoredElapsedMs > 0 && verifiedCompletionTimeMs <= nowMs) {
-                                    completionTimeMs = verifiedCompletionTimeMs;
-                                    console.log(`[CRYPTOGRAPHIC SERVER TIME VERIFIED] Submission ${submissionId} completion anchored to server clock: ${Math.round(anchoredElapsedMs / 1000)}s elapsed.`);
-                                }
-                            } else {
-                                console.warn(`[CHECKPOINT SIGNATURE INVALID] Checkpoint token mismatch for submission ${submissionId}. Falling back to standard server clock.`);
-                            }
-                        } else {
-                            console.warn(`[CHECKPOINT REPLAY DETECTED] Stale or out-of-order checkpoint rejected for submission ${submissionId} (checkpoint: ${checkpointServerTime}, lastHeartbeat: ${lastHbMs}).`);
-                        }
-                    }
-
-                    let elapsedMs = completionTimeMs - startedAtMs;
-
-                    if (isFinalSubmission && elapsedMs > allowedDurationMs + GRACE_PERIOD_MS) {
-                        const overtimeSec = Math.round((elapsedMs - allowedDurationMs) / 1000);
-                        console.warn(`[EXAM DEADLINE EXCEEDED] Submission ${submissionId} submitted ${overtimeSec}s past deadline. Overriding status to auto-submitted.`);
-                        submission.status = 'auto-submitted';
-                        submission.submissionReason = 'overtime_exceeded';
-                        if (!submission.proctoringLog) submission.proctoringLog = {};
-                        if (!submission.proctoringLog.events) submission.proctoringLog.events = [];
-                        submission.proctoringLog.events.push({
-                            timestamp: new Date(examDeadlineMs),
-                            type: 'OVERTIME_SUBMISSION',
-                            details: `Submission completed ${overtimeSec}s after allowed duration deadline. Auto-finalized by server.`
-                        });
-                    }
-
-                    // Authoritative Server-Clock Duration Capping:
-                    // Transit latency protection ONLY applies to legitimate timer-completed submissions:
-                    // If candidate completed exam via timer expiration (submissionReason === 'timer_completed') or auto-submitted,
-                    // and packet arrived within the strict transit latency budget (<= 15 seconds after deadline),
-                    // cap effectiveSubmittedAtMs to examDeadlineMs so network packet travel time is not charged.
-                    // Manual submissions (submissionReason === 'manual') and submissions arriving > 15s late
-                    // MUST preserve their true arrival time so genuine candidate lateness is NEVER hidden.
-                    const TRANSIT_LATENCY_BUDGET_MS = 15 * 1000;
-                    let effectiveSubmittedAtMs = completionTimeMs;
-                    if (isFinalSubmission) {
-                        const isTimerExpired = submission.status === 'auto-submitted' || submission.submissionReason === 'timer_completed';
-                        const isWithinTransitBudget = effectiveSubmittedAtMs >= examDeadlineMs && effectiveSubmittedAtMs <= (examDeadlineMs + TRANSIT_LATENCY_BUDGET_MS);
-
-                        if (isTimerExpired && isWithinTransitBudget) {
-                            effectiveSubmittedAtMs = examDeadlineMs;
-                        }
-                        effectiveSubmittedAtMs = Math.max(startedAtMs, Math.min(nowMs, effectiveSubmittedAtMs));
-                        submission.submittedAt = new Date(effectiveSubmittedAtMs);
-                    } else if (status !== 'started') {
-                        submission.submittedAt = new Date(Math.max(startedAtMs, Math.min(nowMs, effectiveSubmittedAtMs)));
-                    }
+                    applyAuthoritativeSubmitTiming(submission, test, req.body, {
+                        submissionId,
+                        isFinalSubmission,
+                        status,
+                        nowMs
+                    });
 
                     if (test) {
                         if (req.body.isOfflineSync || req.body.reconnectTelemetry) {
@@ -3069,21 +3090,23 @@ router.post('/submit', requireAuth, async (req, res) => {
                 return res.status(403).json({ error: "Access denied: You cannot submit another candidate's examination." });
             }
 
+            db.tests = db.tests || [];
+            const test = db.tests.find(t => !t.isDeleted && (String(t.id || '') === String(submission.testId) || String(t._id || '') === String(submission.testId)));
+            const nowMs = Date.now();
+
             // Hard Immutability: If exam is already finalized or reaped, strictly reject answers tampering with 409 Conflict
-            // EXCEPTION: If submission was auto-submitted due to dead_man_reaper or disconnect_timeout,
-            // reverse the reap ONLY IF candidate returns within the immediate statutory buffer (<= 180s past deadline)
+            // EXCEPTION: Reversal window (<= 180s past deadline) applies to mid-exam disconnect_timeout auto-submissions;
+            // post-exam dead_man_reaper (fires >= deadline + 15m with 180s idle limit) remains permanently locked with 409.
             const isReapedByServer = submission.status === 'auto-submitted' && 
                 (submission.submissionReason === 'dead_man_reaper' || submission.submissionReason === 'disconnect_timeout');
 
             if (['submitted', 'auto-submitted', 'evaluated'].includes(submission.status)) {
                 if (isReapedByServer) {
-                    const subStartMs = new Date(submission.startedAt || Date.now()).getTime();
-                    db.tests = db.tests || [];
-                    const subTargetTest = db.tests.find(t => String(t.id || t._id) === String(submission.testId));
-                    const subDurMs = ((Number(subTargetTest?.duration || 60)) * 60 * 1000);
+                    const subStartMs = new Date(submission.startedAt || nowMs).getTime();
+                    const subDurMs = Number(test?.duration || submission.durationMinutes || 60) * 60 * 1000;
                     const subDeadlineMs = subStartMs + subDurMs;
                     const REAP_REVERSAL_MAX_BUFFER_MS = 180 * 1000;
-                    if (Date.now() <= subDeadlineMs + REAP_REVERSAL_MAX_BUFFER_MS) {
+                    if (nowMs <= subDeadlineMs + REAP_REVERSAL_MAX_BUFFER_MS) {
                         console.log(`[SUBMISSION REAP REVERSED] Accepting genuine cached submission for ${submissionId} previously marked as ${submission.submissionReason}`);
                         submission.status = 'started';
                     } else {
@@ -3171,95 +3194,21 @@ router.post('/submit', requireAuth, async (req, res) => {
                 submission.answers = [];
             }
             if (proctoringLog) {
-                submission.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog);
+                submission.proctoringLog = reconcileProctoringLog(submission.proctoringLog || {}, proctoringLog, submission.startedAt, new Date(nowMs));
             }
-            db.tests = db.tests || [];
-            const test = db.tests.find(t => !t.isDeleted && (String(t.id || '') === String(submission.testId) || String(t._id || '') === String(submission.testId)));
             const ALLOWED_STATUSES = ['started', 'submitted', 'auto-submitted'];
             if (submission.status === 'started' || isFinalSubmission) {
                 submission.status = ALLOWED_STATUSES.includes(status) ? status : 'submitted';
             }
             submission.submissionReason = submissionReason || (submission.status === 'auto-submitted' ? 'system_auto' : 'manual');
-            submission.lastHeartbeatAt = new Date();
+            submission.lastHeartbeatAt = new Date(nowMs);
 
-            const startedAtMs = new Date(submission.startedAt || Date.now()).getTime();
-            const allowedDurationMs = (test.duration || 60) * 60 * 1000;
-            const examDeadlineMs = startedAtMs + allowedDurationMs;
-            const GRACE_PERIOD_MS = 180 * 1000; // 3 minutes network/sync buffer
-            const nowMs = Date.now();
-
-            // Cryptographic Server-Clock Validation for Offline Sync / Delayed Submissions
-            let completionTimeMs = nowMs;
-            if (req.body.isOfflineSync && req.body.lastCheckpointToken && req.body.lastCheckpointServerTime) {
-                const checkpointServerTime = Number(req.body.lastCheckpointServerTime);
-                const lastHbMs = new Date(submission.lastHeartbeatAt || submission.startedAt || 0).getTime();
-                
-                // Checkpoint cannot precede startedAt or exceed current server time
-                // And cannot be an arbitrary old token if server received recent heartbeats (within 60s tolerance)
-                const isCheckpointTemporallyValid = checkpointServerTime >= startedAtMs && 
-                    checkpointServerTime <= nowMs && 
-                    (checkpointServerTime >= lastHbMs - 60000);
-
-                if (isCheckpointTemporallyValid) {
-                    const expectedToken = crypto
-                        .createHmac('sha256', process.env.JWT_SECRET || 'bics_exam_audit_secret')
-                        .update(`${submission._id || submission.id}:${checkpointServerTime}:started`)
-                        .digest('hex');
-
-                    if (expectedToken === req.body.lastCheckpointToken) {
-                        const wallTimeSinceCheckpointMs = Math.max(0, nowMs - checkpointServerTime);
-                        const clientReportedElapsedMs = Math.max(0, Number(req.body.elapsedSinceCheckpointMs) || 0);
-                        const verifiedElapsedSinceCheckpointMs = Math.min(clientReportedElapsedMs, wallTimeSinceCheckpointMs);
-                        const verifiedCompletionTimeMs = checkpointServerTime + verifiedElapsedSinceCheckpointMs;
-                        const anchoredElapsedMs = verifiedCompletionTimeMs - startedAtMs;
-                        if (anchoredElapsedMs > 0 && verifiedCompletionTimeMs <= nowMs) {
-                            completionTimeMs = verifiedCompletionTimeMs;
-                            console.log(`[CRYPTOGRAPHIC SERVER TIME VERIFIED] Submission ${submissionId} completion anchored to server clock: ${Math.round(anchoredElapsedMs / 1000)}s elapsed.`);
-                        }
-                    } else {
-                        console.warn(`[CHECKPOINT SIGNATURE INVALID] Checkpoint token mismatch for submission ${submissionId}. Falling back to standard server clock.`);
-                    }
-                } else {
-                    console.warn(`[CHECKPOINT REPLAY DETECTED] Stale or out-of-order checkpoint rejected for submission ${submissionId} (checkpoint: ${checkpointServerTime}, lastHeartbeat: ${lastHbMs}).`);
-                }
-            }
-
-            let elapsedMs = completionTimeMs - startedAtMs;
-
-            if (isFinalSubmission && elapsedMs > allowedDurationMs + GRACE_PERIOD_MS) {
-                const overtimeSec = Math.round((elapsedMs - allowedDurationMs) / 1000);
-                submission.status = 'auto-submitted';
-                submission.submissionReason = 'overtime_exceeded';
-                if (!submission.proctoringLog) submission.proctoringLog = {};
-                if (!submission.proctoringLog.events) submission.proctoringLog.events = [];
-                submission.proctoringLog.events.push({
-                    timestamp: new Date(examDeadlineMs),
-                    type: 'OVERTIME_SUBMISSION',
-                    details: `Submission completed ${overtimeSec}s after allowed duration deadline. Auto-finalized by server.`
-                });
-            }
-
-            // Authoritative Server-Clock Duration Capping:
-            // Transit latency protection ONLY applies to legitimate timer-completed submissions:
-            // If candidate completed exam via timer expiration (submissionReason === 'timer_completed') or auto-submitted,
-            // and packet arrived within the strict transit latency budget (<= 15 seconds after deadline),
-            // cap effectiveSubmittedAtMs to examDeadlineMs so network packet travel time is not charged.
-            // Manual submissions (submissionReason === 'manual') and submissions arriving > 15s late
-            // MUST preserve their true arrival time so genuine candidate lateness is NEVER hidden.
-            const TRANSIT_LATENCY_BUDGET_MS = 15 * 1000;
-            let effectiveSubmittedAtMs = completionTimeMs;
-            if (isFinalSubmission) {
-                const isTimerExpired = submission.status === 'auto-submitted' || submission.submissionReason === 'timer_completed';
-                const isWithinTransitBudget = effectiveSubmittedAtMs >= examDeadlineMs && effectiveSubmittedAtMs <= (examDeadlineMs + TRANSIT_LATENCY_BUDGET_MS);
-
-                if (isTimerExpired && isWithinTransitBudget) {
-                    effectiveSubmittedAtMs = examDeadlineMs;
-                }
-                effectiveSubmittedAtMs = Math.max(startedAtMs, Math.min(nowMs, effectiveSubmittedAtMs));
-                submission.submittedAt = new Date(effectiveSubmittedAtMs);
-            } else if (status !== 'started') {
-                submission.submittedAt = new Date(Math.max(startedAtMs, Math.min(nowMs, effectiveSubmittedAtMs)));
-            }
+            applyAuthoritativeSubmitTiming(submission, test, req.body, {
+                submissionId,
+                isFinalSubmission,
+                status,
+                nowMs
+            });
 
             if (test) {
                 if (req.body.isOfflineSync) {

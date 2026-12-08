@@ -66,7 +66,9 @@ const TestSubmissionSchema = new mongoose.Schema({
     durationMinutes: Number,
     startedAt: { type: Date, default: Date.now },
     submittedAt: Date,
+    receivedAt: Date,
     lastHeartbeatAt: { type: Date, default: Date.now },
+    lastCheckpointServerTime: { type: Number, default: null },
     status: { type: String, default: 'started' }, // 'started', 'submitted', 'auto-submitted', 'evaluated'
     verificationStatus: { type: String, enum: ['active', 'annulled', 'pending_eirf'], default: 'active' },
     verificationClosedAt: Date,

@@ -1020,6 +1020,7 @@ router.get('/admin/eirf/list', requireAdmin, async (req, res) => {
                 courseCode: rep?.courseCode || tMeta?.courseCode || tMeta?.code || '',
                 courseName: rep?.courseName || tMeta?.courseName || tMeta?.course || tMeta?.subject || '',
                 submittedAt: sub.submittedAt,
+                receivedAt: sub.receivedAt || null,
                 eirfSubmittedAt: rep?.filedAt || rep?.submittedAt || null,
                 expiresAt: sub.eirfExpiresAt || rep?.expiresAt || null,
                 isExpired,

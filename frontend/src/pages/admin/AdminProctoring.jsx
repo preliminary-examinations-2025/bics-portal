@@ -618,6 +618,9 @@ export default function AdminProctoring({
                             </div>
                             <div style={{ fontSize: '7pt', color: '#94a3b8' }}>
                               Submitted: {row.submittedAt ? new Date(row.submittedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : 'N/A'} IST
+                              {row.receivedAt && row.submittedAt && Math.abs(new Date(row.receivedAt).getTime() - new Date(row.submittedAt).getTime()) >= 1000 && (
+                                <span title="Authoritative server wire arrival timestamp"> • Recv: {new Date(row.receivedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' })} IST</span>
+                              )}
                             </div>
                           </td>
 

@@ -1560,7 +1560,14 @@ export default function AdminTests({
                               {new Date(s.startedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
                             </td>
                             <td style={{ fontSize: '8pt', color: '#555' }}>
-                              {s.submittedAt ? `${new Date(s.submittedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST` : (s.status === 'evaluated' ? 'Graded' : (s.status === 'submitted' ? 'Submitted' : 'In Progress'))}
+                              <div>
+                                {s.submittedAt ? `${new Date(s.submittedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST` : (s.status === 'evaluated' ? 'Graded' : (s.status === 'submitted' ? 'Submitted' : 'In Progress'))}
+                              </div>
+                              {s.receivedAt && s.submittedAt && Math.abs(new Date(s.receivedAt).getTime() - new Date(s.submittedAt).getTime()) >= 1000 && (
+                                <div style={{ fontSize: '7pt', color: '#64748b' }} title="Authoritative server wire arrival timestamp">
+                                  Recv: {new Date(s.receivedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST (+{Math.round((new Date(s.receivedAt).getTime() - new Date(s.submittedAt).getTime()) / 1000)}s)
+                                </div>
+                              )}
                             </td>
                             <td>
                               <span style={{
