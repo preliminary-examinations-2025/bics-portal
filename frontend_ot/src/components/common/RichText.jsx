@@ -221,6 +221,14 @@ export const RichText = React.memo(function RichText({ text, style, className })
           return;
         }
 
+        // Standalone complete bold heading (e.g., **Problem Statement** or **Sample Input 1:**)
+        // Exclude lines where bold is only part of a sentence or mixed with surrounding text
+        const isCompleteBoldHeading = /^<strong>(?:(?!<\/strong>).)+<\/strong>:?$/i.test(trimmedLine);
+        if (isCompleteBoldHeading) {
+          resultLines.push(`<div class="cf-bold-heading" style="line-height: 1.85; margin-top: 4px; margin-bottom: 10px; padding-bottom: 2px; text-align: left;">${trimmedLine}</div>`);
+          return;
+        }
+
         // Normal paragraph line
         resultLines.push(`<div style="line-height: 1.7; margin-bottom: 4px; text-align: justify; text-align-last: left;">${trimmedLine}</div>`);
       });
@@ -288,7 +296,7 @@ export const RichText = React.memo(function RichText({ text, style, className })
           if (!pt) return;
           if (pt.startsWith('%%SECTIONTITLE%%') && pt.endsWith('%%ENDSECTIONTITLE%%')) {
             const titleName = pt.replace('%%SECTIONTITLE%%', '').replace('%%ENDSECTIONTITLE%%', '');
-            htmlChunks.push(`<div class="cf-section-title" style="font-weight: bold; color: #002147; font-size: 10.5pt; margin-top: 14px; margin-bottom: 8px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; text-align: left;">${titleName}</div>`);
+            htmlChunks.push(`<div class="cf-section-title" style="font-weight: bold; color: inherit; font-size: inherit; line-height: 1.85; margin-top: 8px; margin-bottom: 10px; padding-bottom: 2px; text-align: left;">${titleName}</div>`);
           } else if (pt === '%%HORIZONTALRULE%%' || /^(?:---|___|\*\*\*)\s*$/.test(pt)) {
             htmlChunks.push('<hr style="border: none; border-top: 1px solid #e2e8f0; margin: 16px 0;" />');
           } else {
