@@ -184,6 +184,11 @@ function resolveSubmissionIdentifiers(submissionId, submissionDoc = null) {
     return { mongoSubId, bicsSubId };
 }
 
+// Bound in-flight Cloudinary snapshot uploads to protect low-RAM instances from heap OOM
+const MAX_CONCURRENT_SNAPSHOT_UPLOADS = 6;
+const MAX_SNAPSHOT_BYTES = 1536 * 1024; // 1.5 MB ceiling per JPEG frame
+let activeSnapshotUploads = 0;
+
 // 1. Save Live Proctoring Event during test
 router.post('/event/:submissionId', requireAuth, async (req, res) => {
     const { submissionId } = req.params;
@@ -195,127 +200,148 @@ router.post('/event/:submissionId', requireAuth, async (req, res) => {
     try {
         let submission = null;
         if (dbState.useMongo) {
-            let retries = 5;
-            while (retries > 0) {
-                try {
-                    submission = await TestSubmissionModel.findOne({ _id: mongoSubId, isDeleted: { $ne: true } });
-                    if (!submission) return res.status(404).json({ error: "Submission not found." });
+            submission = await TestSubmissionModel.findOne({ _id: mongoSubId, isDeleted: { $ne: true } })
+                .select('candidateId studentId status startedAt durationMinutes proctoringLog.fullscreenExits proctoringLog.tabSwitches proctoringLog.inspectAttempts proctoringLog.clipboardAttempts proctoringLog.webcamStatus proctoringLog._lastExitTime proctoringLog._lastTabTime proctoringLog.events proctoringLog.serverOfflineGaps hasEirfFlag eirfStatus flaggedReasons')
+                .lean();
+            if (!submission) return res.status(404).json({ error: "Submission not found." });
 
-                    if (req.user && !isSubmissionOwnerForUser(req.user, submission)) {
-                        return res.status(403).json({ error: "Access denied: You cannot submit proctoring telemetry for another candidate." });
-                    }
-                    if (submission.status !== 'started' && type !== 'TEST_SUBMITTED' && type !== 'TEST_AUTO_SUBMITTED') {
-                        return res.status(400).json({ error: "Exam is already closed. Additional events rejected." });
-                    }
+            if (req.user && !isSubmissionOwnerForUser(req.user, submission)) {
+                return res.status(403).json({ error: "Access denied: You cannot submit proctoring telemetry for another candidate." });
+            }
+            const isClosingEvent = type === 'TEST_SUBMITTED' || type === 'TEST_AUTO_SUBMITTED';
+            if (submission.status !== 'started' && !isClosingEvent) {
+                return res.status(400).json({ error: "Exam is already closed. Additional events rejected." });
+            }
 
-                    submission.proctoringLog = submission.proctoringLog || { fullscreenExits: 0, tabSwitches: 0, webcamStatus: 'active' };
-                    submission.proctoringLog.events = submission.proctoringLog.events || [];
+            const existingLog = submission.proctoringLog || { fullscreenExits: 0, tabSwitches: 0, webcamStatus: 'active', events: [] };
+            const existingEvents = Array.isArray(existingLog.events) ? existingLog.events : [];
 
-                    if (type === 'TEST_STARTED' && submission.proctoringLog.events.some(e => e.type === 'TEST_STARTED')) {
-                        return res.json({ success: true, deduped: true });
-                    }
+            if (type === 'TEST_STARTED' && existingEvents.some(e => e.type === 'TEST_STARTED')) {
+                return res.json({ success: true, deduped: true });
+            }
 
-                    const serverNow = new Date();
-                    const sanitizedEvent = sanitizeProctoringEvent(
-                        {
-                            type,
-                            details,
-                            timestamp: req.body?.timestamp,
-                            startTime,
-                            endTime,
-                            durationSeconds
-                        },
-                        submission.startedAt || serverNow,
-                        serverNow,
-                        {
-                            preferServerNow: true,
-                            defaultBounds: true,
-                            isOfflineEvent: req.body?.isOfflineEvent,
-                            clientElapsedMs: req.body?.clientElapsedMs
-                        }
-                    );
-                    const authoritativeTimestamp = sanitizedEvent.timestamp;
-                    const eventTimeMs = authoritativeTimestamp.getTime();
-                    const validatedDurationSec = sanitizedEvent.durationSeconds;
-                    const eventStartTime = sanitizedEvent.startTime;
-                    const eventEndTime = sanitizedEvent.endTime;
+            const serverNow = new Date();
+            const sanitizedEvent = sanitizeProctoringEvent(
+                {
+                    type,
+                    details,
+                    timestamp: req.body?.timestamp,
+                    startTime,
+                    endTime,
+                    durationSeconds
+                },
+                submission.startedAt || serverNow,
+                serverNow,
+                {
+                    preferServerNow: true,
+                    defaultBounds: true,
+                    isOfflineEvent: req.body?.isOfflineEvent,
+                    clientElapsedMs: req.body?.clientElapsedMs
+                }
+            );
+            const authoritativeTimestamp = sanitizedEvent.timestamp;
+            const eventTimeMs = authoritativeTimestamp.getTime();
 
-                    // Deduplicate: If an event with identical type and details was logged within 4 seconds, skip appending
-                    const isDuplicate = submission.proctoringLog.events.some(existing => {
-                        if (type === 'TEST_SUBMITTED' || type === 'TEST_AUTO_SUBMITTED') {
-                            return existing.type === 'TEST_SUBMITTED' || existing.type === 'TEST_AUTO_SUBMITTED';
-                        }
-                        if (existing.type !== type) return false;
-                        if (existing.details !== details) return false;
-                        const existingTime = new Date(existing.timestamp || existing.startTime || 0).getTime();
-                        return Math.abs(eventTimeMs - existingTime) < 4000;
-                    });
+            const isDuplicate = existingEvents.some(existing => {
+                if (isClosingEvent) {
+                    return existing.type === 'TEST_SUBMITTED' || existing.type === 'TEST_AUTO_SUBMITTED';
+                }
+                if (existing.type !== type) return false;
+                if (existing.details !== details) return false;
+                const existingTime = new Date(existing.timestamp || existing.startTime || 0).getTime();
+                return Math.abs(eventTimeMs - existingTime) < 4000;
+            });
 
-                    if (isDuplicate) {
-                        return res.json({ success: true, deduped: true });
-                    }
+            if (isDuplicate) {
+                return res.json({ success: true, deduped: true });
+            }
 
-                    submission.proctoringLog.events.push({ 
-                        type, 
-                        details, 
-                        timestamp: authoritativeTimestamp,
-                        startTime: eventStartTime,
-                        endTime: eventEndTime,
-                        durationSeconds: validatedDurationSec
-                    });
-                    submission.proctoringLog.events.sort((a, b) => new Date(a.timestamp || a.startTime || 0) - new Date(b.timestamp || b.startTime || 0));
+            const newEvent = {
+                type,
+                details,
+                timestamp: authoritativeTimestamp,
+                startTime: sanitizedEvent.startTime,
+                endTime: sanitizedEvent.endTime,
+                durationSeconds: sanitizedEvent.durationSeconds
+            };
 
-                    const detailsLower = (details || '').toLowerCase();
-                    const isExitEvent = type === 'FULLSCREEN_EXIT' && 
-                                        !detailsLower.includes('returned to fullscreen') && 
-                                        !detailsLower.includes('outside fullscreen') && 
-                                        !detailsLower.includes('reconciled with');
-                    
-                    const isTabEvent = type === 'TAB_SWITCH' && 
-                                       !detailsLower.includes('returned focus') && 
-                                       !detailsLower.includes('during fullscreen exit transition');
+            const detailsLower = (details || '').toLowerCase();
+            const isExitEvent = type === 'FULLSCREEN_EXIT' &&
+                !detailsLower.includes('returned to fullscreen') &&
+                !detailsLower.includes('outside fullscreen') &&
+                !detailsLower.includes('reconciled with');
 
-                    if (isExitEvent) {
-                        const lastExitTime = submission.proctoringLog._lastExitTime || 0;
-                        const nowMs = Date.now();
-                        if (nowMs - lastExitTime > 3000) {
-                            submission.proctoringLog.fullscreenExits = (submission.proctoringLog.fullscreenExits || 0) + 1;
-                            submission.proctoringLog._lastExitTime = nowMs;
-                        }
-                    } else if (isTabEvent) {
-                        const lastTabTime = submission.proctoringLog._lastTabTime || 0;
-                        const nowMs = Date.now();
-                        if (nowMs - lastTabTime > 3000) {
-                            submission.proctoringLog.tabSwitches = (submission.proctoringLog.tabSwitches || 0) + 1;
-                            submission.proctoringLog._lastTabTime = nowMs;
-                        }
-                    } else if (type === 'CLIPBOARD_ATTEMPT') {
-                        submission.proctoringLog.clipboardAttempts = (submission.proctoringLog.clipboardAttempts || 0) + 1;
-                    } else if (type === 'WEBCAM_LOST' || type === 'WEBCAM_RESTORED') {
-                        submission.proctoringLog.webcamStatus = type === 'WEBCAM_LOST' ? 'inactive' : 'active';
-                    }
+            const isTabEvent = type === 'TAB_SWITCH' &&
+                !detailsLower.includes('returned focus') &&
+                !detailsLower.includes('during fullscreen exit transition');
 
-                    const eirfEval = evaluateEirfIncident(submission);
-                    if (eirfEval.hasEirfFlag) {
-                        submission.hasEirfFlag = true;
-                        submission.flaggedReasons = eirfEval.flaggedReasons;
-                        if (!submission.eirfStatus || submission.eirfStatus === 'none') {
-                            submission.eirfStatus = 'pending';
-                        }
-                    }
+            const incFields = {};
+            const setFields = {};
+            const nowMs = Date.now();
+            const simulatedLog = {
+                ...existingLog,
+                events: [...existingEvents, newEvent]
+            };
 
-                    await submission.save();
-                    break;
-                } catch (saveErr) {
-                    if (saveErr.name === 'VersionError' || saveErr.name === 'ParallelSaveError') {
-                        retries--;
-                        if (retries === 0) throw saveErr;
-                        await new Promise(resolve => setTimeout(resolve, 50 * (6 - retries)));
-                    } else {
-                        throw saveErr;
-                    }
+            if (isExitEvent) {
+                const lastExitTime = existingLog._lastExitTime || 0;
+                if (nowMs - lastExitTime > 3000) {
+                    incFields['proctoringLog.fullscreenExits'] = 1;
+                    setFields['proctoringLog._lastExitTime'] = nowMs;
+                    simulatedLog.fullscreenExits = (existingLog.fullscreenExits || 0) + 1;
+                }
+            } else if (isTabEvent) {
+                const lastTabTime = existingLog._lastTabTime || 0;
+                if (nowMs - lastTabTime > 3000) {
+                    incFields['proctoringLog.tabSwitches'] = 1;
+                    setFields['proctoringLog._lastTabTime'] = nowMs;
+                    simulatedLog.tabSwitches = (existingLog.tabSwitches || 0) + 1;
+                }
+            } else if (type === 'CLIPBOARD_ATTEMPT') {
+                incFields['proctoringLog.clipboardAttempts'] = 1;
+                simulatedLog.clipboardAttempts = (existingLog.clipboardAttempts || 0) + 1;
+            } else if (type === 'WEBCAM_LOST' || type === 'WEBCAM_RESTORED') {
+                const wcState = type === 'WEBCAM_LOST' ? 'inactive' : 'active';
+                setFields['proctoringLog.webcamStatus'] = wcState;
+                simulatedLog.webcamStatus = wcState;
+            }
+
+            const eirfEval = evaluateEirfIncident({ ...submission, proctoringLog: simulatedLog });
+            if (eirfEval.hasEirfFlag) {
+                setFields.hasEirfFlag = true;
+                setFields.flaggedReasons = eirfEval.flaggedReasons;
+                if (!submission.eirfStatus || submission.eirfStatus === 'none') {
+                    setFields.eirfStatus = 'pending';
                 }
             }
+
+            // Atomic update eliminates full-document __v VersionError storms under concurrent telemetry bursts
+            const updateDoc = {
+                $push: {
+                    'proctoringLog.events': {
+                        $each: [newEvent],
+                        $sort: { timestamp: 1 },
+                        $slice: -500
+                    }
+                }
+            };
+            if (Object.keys(incFields).length > 0) updateDoc.$inc = incFields;
+            if (Object.keys(setFields).length > 0) updateDoc.$set = setFields;
+
+            const queryFilter = {
+                _id: mongoSubId,
+                isDeleted: { $ne: true },
+                ...(isClosingEvent ? {} : { status: 'started' })
+            };
+
+            const updated = await TestSubmissionModel.findOneAndUpdate(queryFilter, updateDoc, { new: true })
+                .select('status proctoringLog.fullscreenExits proctoringLog.tabSwitches')
+                .lean();
+
+            if (!updated) {
+                return res.status(400).json({ error: "Exam is already closed. Additional events rejected." });
+            }
+            submission = updated;
         } else {
             const db = getJSONData();
             db.testSubmissions = db.testSubmissions || [];
@@ -549,7 +575,9 @@ router.post('/snapshot/:submissionId', requireAuth, async (req, res) => {
     try {
         let submission = null;
         if (dbState.useMongo) {
-            submission = await TestSubmissionModel.findOne({ _id: mongoSubId, isDeleted: { $ne: true } });
+            submission = await TestSubmissionModel.findOne({ _id: mongoSubId, isDeleted: { $ne: true } })
+                .select('candidateId studentId status baselinePhotoUrl')
+                .lean();
         } else {
             const db = getJSONData();
             db.testSubmissions = db.testSubmissions || [];
@@ -568,11 +596,14 @@ router.post('/snapshot/:submissionId', requireAuth, async (req, res) => {
         // Authoritative 20-character base-36 BICS Object ID (6-4-4-6 format)
         const finalBicsSubId = isBicsId(submissionId) ? submissionId : (toBicsId(submission._id || submission.id || mongoSubId) || initialBicsId);
 
-        // Convert base64 data to Buffer
+        // Convert base64 data to Buffer and enforce strict memory cap
         const base64Data = String(image).replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
         const imageBuffer = Buffer.from(base64Data, 'base64');
         if (!imageBuffer || imageBuffer.length === 0) {
             return res.status(400).json({ error: "Invalid empty image payload." });
+        }
+        if (imageBuffer.length > MAX_SNAPSHOT_BYTES) {
+            return res.status(413).json({ error: "Snapshot image exceeds maximum allowed size." });
         }
 
         // Item 5: Save snapshots name as a string of numbers 'time+studentid'
@@ -583,13 +614,22 @@ router.post('/snapshot/:submissionId', requireAuth, async (req, res) => {
         let finalImageUrl = '';
 
         if (isCloudinaryConfigured()) {
-            // Upload directly to Cloudinary BICS_2026/proctoring/:bicsSubId
-            finalImageUrl = await uploadToCloudinary(
-                imageBuffer,
-                `BICS_2026/proctoring/${finalBicsSubId}`,
-                'image',
-                filename
-            );
+            if (activeSnapshotUploads >= MAX_CONCURRENT_SNAPSHOT_UPLOADS) {
+                res.setHeader('Retry-After', '5');
+                return res.status(503).json({ error: "Media pipeline busy. Please retry snapshot upload shortly." });
+            }
+            activeSnapshotUploads++;
+            try {
+                // Upload directly to Cloudinary BICS_2026/proctoring/:bicsSubId
+                finalImageUrl = await uploadToCloudinary(
+                    imageBuffer,
+                    `BICS_2026/proctoring/${finalBicsSubId}`,
+                    'image',
+                    filename
+                );
+            } finally {
+                activeSnapshotUploads = Math.max(0, activeSnapshotUploads - 1);
+            }
         } else {
             // Save locally in backend/public/proctoring/:finalBicsSubId
             const localDir = path.join(__dirname, '../public/proctoring', finalBicsSubId);

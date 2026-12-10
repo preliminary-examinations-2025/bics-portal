@@ -1237,7 +1237,7 @@ async function evaluateWebCodingSubmissions(targetTestId = null) {
                 return { success: true, evaluatedCount: 0 };
             }
 
-            // Find finalized submissions with pending web coding questions (strictly excludes already completed or max-retried)
+            // Find finalized submissions with pending web coding questions (exclude heavy telemetry arrays to keep V8 heap lean)
             const pendingSubmissions = await TestSubmissionModel.find({
                 testId: { $in: eligibleTestIds },
                 status: { $in: ['submitted', 'auto-submitted', 'evaluated'] },
@@ -1255,7 +1255,9 @@ async function evaluateWebCodingSubmissions(targetTestId = null) {
                         ]
                     }
                 }
-            }).limit(20);
+            })
+            .select('-proctoringLog -biometricResult -securityMetadata -clientNetworkErrors')
+            .limit(20);
 
             for (const sub of pendingSubmissions) {
                 const test = testMap.get(String(sub.testId));

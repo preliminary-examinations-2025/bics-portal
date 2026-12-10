@@ -2577,9 +2577,9 @@ function applyAuthoritativeSubmitTiming(submission, test, reqBody, { submissionI
     const examDeadlineMs = startedAtMs + allowedDurationMs;
     const GRACE_PERIOD_MS = 180 * 1000; // 3 minutes network/sync buffer
 
-    // Cryptographic Server-Clock Validation for Offline Sync / Delayed Submissions
+    // Cryptographic Server-Clock Validation for Offline Sync / Stalled Timer-Expiry Submissions
     let completionTimeMs = nowMs;
-    if (reqBody.isOfflineSync && reqBody.lastCheckpointToken && reqBody.lastCheckpointServerTime) {
+    if (reqBody.lastCheckpointToken && reqBody.lastCheckpointServerTime) {
         const checkpointServerTime = Number(reqBody.lastCheckpointToken ? reqBody.lastCheckpointServerTime : NaN);
         const recordedCheckpointMs = Number(submission.lastCheckpointServerTime);
 
@@ -3042,9 +3042,12 @@ router.post('/submit', requireAuth, async (req, res) => {
                                         status: submission.status,
                                         submissionReason: submission.submissionReason,
                                         submittedAt: submission.submittedAt,
+                                        receivedAt: submission.receivedAt,
                                         lastHeartbeatAt: submission.lastHeartbeatAt,
                                         answers: submission.answers,
                                         proctoringLog: submission.proctoringLog,
+                                        offlineSyncMetadata: submission.offlineSyncMetadata,
+                                        clientNetworkErrors: submission.clientNetworkErrors,
                                         score: submission.score,
                                         totalScore: submission.totalScore,
                                         evaluation: submission.evaluation,

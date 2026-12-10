@@ -387,3 +387,85 @@ export async function getOfflineDbStats() {
   }
 }
 
+/**
+ * Determines whether a /tests/submit response indicates the server accepted OR already finalized the submission.
+ */
+export function isSubmissionFinalizedResponse(res, data) {
+  if (res?.ok && data?.success) {
+    return { finalized: true, alreadyFinalized: false };
+  }
+  const errMsg = typeof data?.error === 'string' ? data.error.toLowerCase() : '';
+  const alreadyFinalized =
+    res?.status === 409 ||
+    Boolean(data?.isFinalized) ||
+    errMsg.includes('permanently closed');
+  return { finalized: alreadyFinalized, alreadyFinalized };
+}
+
+/**
+ * Removes cached pending submission payload from both localStorage and IndexedDB.
+ */
+export async function clearPendingSubmissionCache(subId) {
+  if (!subId) return;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(`bics_pending_submit_${subId}`);
+    }
+  } catch {}
+  await deleteOfflineSubmission(subId).catch(() => {});
+}
+
+/**
+ * Drains queued offline proctoring events and snapshots sequentially to prevent backend VersionError storms and OOM spikes.
+ */
+export async function drainOfflineProctoringQueues(
+  apiBase,
+  subId,
+  headers = {},
+  { includeSnapshots = true, maxEvents = 60, maxSnapshots = 10 } = {}
+) {
+  if (!apiBase || !subId) return;
+
+  const authHeaders = { 'Content-Type': 'application/json', ...headers };
+
+  const drainList = async (items, endpoint, clearFn) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    let allSettled = true;
+    for (const item of items) {
+      try {
+        const res = await fetch(`${apiBase}${endpoint}`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(item)
+        });
+        if (!res.ok && res.status !== 400 && res.status !== 409) {
+          allSettled = false;
+          if (res.status >= 500) break;
+        }
+      } catch {
+        allSettled = false;
+        break;
+      }
+    }
+    if (allSettled) {
+      await clearFn(subId).catch(() => {});
+    }
+  };
+
+  try {
+    const events = await getOfflineEvents(subId);
+    if (events && events.length > 0) {
+      await drainList(events.slice(0, maxEvents), `/tests/proctoring/event/${subId}`, clearOfflineEvents);
+    }
+  } catch {}
+
+  if (includeSnapshots) {
+    try {
+      const snapshots = await getOfflineSnapshots(subId);
+      if (snapshots && snapshots.length > 0) {
+        await drainList(snapshots.slice(0, maxSnapshots), `/tests/proctoring/snapshot/${subId}`, clearOfflineSnapshots);
+      }
+    } catch {}
+  }
+}
+

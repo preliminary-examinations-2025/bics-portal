@@ -18,9 +18,9 @@ console.log('▶ Test 1: Verifying Health Ledger Threshold Calibration...');
 const healthLedgerPath = path.join(ROOT_DIR, 'backend', 'workers', 'healthLedgerWorker.js');
 const healthLedgerContent = fs.readFileSync(healthLedgerPath, 'utf8');
 
-assert(healthLedgerContent.includes('OUTAGE_THRESHOLD_SECONDS = 20'), 'healthLedgerWorker.js must define OUTAGE_THRESHOLD_SECONDS = 20');
+assert(healthLedgerContent.includes('OUTAGE_THRESHOLD_SECONDS = 45'), 'healthLedgerWorker.js must define OUTAGE_THRESHOLD_SECONDS = 45');
 assert(healthLedgerContent.includes('HEARTBEAT_INTERVAL_MS = 15000'), 'healthLedgerWorker.js must define HEARTBEAT_INTERVAL_MS = 15000');
-console.log('  ✔ Passed: healthLedgerWorker.js is calibrated to 15s pulse and 20s outage threshold.\n');
+console.log('  ✔ Passed: healthLedgerWorker.js is calibrated to 15s pulse and 45s outage threshold.\n');
 
 // -------------------------------------------------------------
 // Test 2: Verify ClientNetworkErrorLog Model Definition & Indexes
@@ -74,7 +74,9 @@ const appJsxCode = fs.readFileSync(appJsxPath, 'utf8');
 assert(appJsxCode.includes('https://www.gstatic.com/generate_204'), 'App.jsx must probe gstatic.com/generate_204');
 assert(appJsxCode.includes('SERVER_SYNCING_ENGAGED'), 'App.jsx must emit SERVER_SYNCING_ENGAGED');
 assert(appJsxCode.includes('SERVER_SYNCING_RECOVERED'), 'App.jsx must emit SERVER_SYNCING_RECOVERED');
-assert(appJsxCode.includes('getOfflineEvents(subId)'), 'App.jsx must call getOfflineEvents on heartbeat recovery');
+const offlineDbCode = fs.readFileSync(path.join(ROOT_DIR, 'frontend_ot', 'src', 'utils', 'offlineDb.js'), 'utf8');
+assert(appJsxCode.includes('drainOfflineProctoringQueues(API_BASE, subId'), 'App.jsx must call drainOfflineProctoringQueues on heartbeat recovery');
+assert(offlineDbCode.includes('getOfflineEvents(subId)'), 'offlineDb.js must call getOfflineEvents inside drainOfflineProctoringQueues');
 assert(appJsxCode.includes('failedRequestsJournal: getJournalEntries()'), 'App.jsx must dispatch journal on reconnect');
 assert(appJsxCode.includes('failedRequestsJournal: getJournalEntries()'), 'App.jsx must dispatch journal on final submit');
 

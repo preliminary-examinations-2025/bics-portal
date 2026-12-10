@@ -1,15 +1,13 @@
 import React from 'react';
 import { ShieldAlert, Loader2, Check, X, Play } from 'lucide-react';
-import { API_BASE } from '../config/constants';
+import { API_BASE, safeReadJson } from '../api/client';
 import { decryptPendingStorage } from '../utils/eirfCrypto';
 import { CenteredFooter } from '../components/common/CenteredFooter';
 import { 
   getOfflineSubmission, 
-  deleteOfflineSubmission, 
-  getOfflineSnapshots, 
-  clearOfflineSnapshots, 
-  getOfflineEvents, 
-  clearOfflineEvents,
+  clearPendingSubmissionCache,
+  drainOfflineProctoringQueues,
+  isSubmissionFinalizedResponse,
   flushAllOfflineStorage
 } from '../utils/offlineDb';
 import { flushTelemetryJournal } from '../utils/telemetryJournal';
@@ -295,80 +293,55 @@ export function FinishedView({
 
                     setSyncStatus('initiating');
                     try {
-                      // Submit cached payload for server-side evaluation and storage
-                      const finalPayload = {
-                        ...payload
+                      const finalPayload = { ...payload };
+                      const userAuth =
+                        (typeof window !== 'undefined' ? window.__BICS_OT_AUTH_TOKEN__ : '') ||
+                        sessionStorage.getItem('bics_ot_auth_token') ||
+                        sessionStorage.getItem('bics_auth_token') ||
+                        localStorage.getItem('bics_auth_token') ||
+                        '';
+                      const examToken =
+                        (typeof window !== 'undefined' ? window.__BICS_EXAM_TOKEN__ : '') ||
+                        sessionStorage.getItem('bics_exam_token') ||
+                        '';
+                      const authHeaders = {
+                        'Content-Type': 'application/json',
+                        ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
+                        ...(examToken ? { 'x-exam-token': examToken } : {})
                       };
 
                       setSyncStatus('uploading');
                       const res = await fetch(`${API_BASE}/tests/submit`, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: authHeaders,
                         body: JSON.stringify(finalPayload)
                       });
                       setSyncStatus('processing');
-                      const data = await res.json();
-                      if (data.success) {
-                        localStorage.removeItem(pendingSubmitKey);
-                        await deleteOfflineSubmission(subId).catch(() => {});
+                      const data = await safeReadJson(res);
+                      const { finalized, alreadyFinalized } = isSubmissionFinalizedResponse(res, data);
 
-                        // Drain queued offline proctoring events safely with auth (Issue B5)
-                        getOfflineEvents(subId).then(async events => {
-                          if (events && events.length > 0) {
-                            const userAuth = (typeof window !== 'undefined' ? window.__BICS_OT_AUTH_TOKEN__ : '') || sessionStorage.getItem('bics_ot_auth_token') || sessionStorage.getItem('bics_auth_token') || localStorage.getItem('bics_auth_token') || '';
-                            const examToken = (typeof window !== 'undefined' ? window.__BICS_EXAM_TOKEN__ : '') || sessionStorage.getItem('bics_exam_token') || '';
-                            const uploads = events.map(ev => 
-                              fetch(`${API_BASE}/tests/proctoring/event/${subId}`, {
-                                method: 'POST',
-                                headers: { 
-                                  'Content-Type': 'application/json',
-                                  ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
-                                  ...(examToken ? { 'x-exam-token': examToken } : {})
-                                },
-                                body: JSON.stringify(ev)
-                              }).then(r => r.ok).catch(() => false)
-                            );
-                            const results = await Promise.all(uploads);
-                            if (results.every(Boolean)) {
-                              clearOfflineEvents(subId);
-                            }
-                          }
-                        });
+                      if (finalized) {
+                        await clearPendingSubmissionCache(subId);
+                        drainOfflineProctoringQueues(API_BASE, subId, authHeaders, { includeSnapshots: true }).catch(() => {});
 
-                        // Drain queued offline proctoring snapshots safely with auth (Issue B5)
-                        getOfflineSnapshots(subId).then(async snapshots => {
-                          if (snapshots && snapshots.length > 0) {
-                            const userAuth = (typeof window !== 'undefined' ? window.__BICS_OT_AUTH_TOKEN__ : '') || sessionStorage.getItem('bics_ot_auth_token') || sessionStorage.getItem('bics_auth_token') || localStorage.getItem('bics_auth_token') || '';
-                            const examToken = (typeof window !== 'undefined' ? window.__BICS_EXAM_TOKEN__ : '') || sessionStorage.getItem('bics_exam_token') || '';
-                            const uploads = snapshots.map(snap => 
-                              fetch(`${API_BASE}/tests/proctoring/snapshot/${subId}`, {
-                                method: 'POST',
-                                headers: { 
-                                  'Content-Type': 'application/json',
-                                  ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
-                                  ...(examToken ? { 'x-exam-token': examToken } : {})
-                                },
-                                body: JSON.stringify(snap)
-                              }).then(r => r.ok).catch(() => false)
-                            );
-                            const results = await Promise.all(uploads);
-                            if (results.every(Boolean)) {
-                              clearOfflineSnapshots(subId);
-                            }
-                          }
-                        });
-
-                        // Completely flush all offline storage and client telemetry journal
                         flushTelemetryJournal();
                         flushAllOfflineStorage(subId).catch(() => {});
 
                         setSyncStatus('completed');
                         setHasPendingSubmit(false);
                         setFinishedStep(1);
-                        triggerCustomAlert("Sync Successful", "Your exam has been successfully synchronized and submitted to the server.");
+                        triggerCustomAlert(
+                          "Sync Successful",
+                          alreadyFinalized
+                            ? "Your examination was already finalized on BICS servers. Local pending cache has been cleared."
+                            : "Your exam has been successfully synchronized and submitted to the server."
+                        );
+                      } else if (res.status === 429) {
+                        setSyncStatus('failed');
+                        triggerCustomAlert("Submission Finalizing", "Your submission is currently being processed by the server. Please wait a few seconds and click Force Sync again.");
                       } else {
                         setSyncStatus('failed');
-                        triggerCustomAlert("Sync Failed", data.error || "Server rejected submission. Please try again.");
+                        triggerCustomAlert("Sync Failed", data?.error || `Server returned HTTP ${res.status}. Please try again.`);
                       }
                     } catch (e) {
                       setSyncStatus('failed');

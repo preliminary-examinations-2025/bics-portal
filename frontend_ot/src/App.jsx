@@ -37,6 +37,9 @@ import {
   getOfflineDraft,
   deleteOfflineDraft,
   clearOfflineDrafts,
+  clearPendingSubmissionCache,
+  drainOfflineProctoringQueues,
+  isSubmissionFinalizedResponse,
   flushAllOfflineStorage
 } from './utils/offlineDb';
 import {
@@ -749,6 +752,22 @@ function AppContent() {
   const [devModeActive, setDevModeActive] = useState(false);
   const [proctoringWarnings, setProctoringWarnings] = useState({ fullscreenExits: 0, tabSwitches: 0, inspectAttempts: 0 });
   const [showWarningModal, setShowWarningModal] = useState(false);
+
+  const isPreviewIframeFocused = () => {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    return Boolean(active && (
+      active.tagName === 'IFRAME' ||
+      active.id === 'web-sandbox-preview' ||
+      active.id === 'web-studio-sandbox-preview'
+    ));
+  };
+
+  const setWarningModalWithReset = (nextOpen) => {
+    if (!nextOpen) {
+      tabExitStartTimeRef.current = null;
+    }
+    setShowWarningModal(nextOpen);
+  };
   const [showQuestionInfoModal, setShowQuestionInfoModal] = useState(false);
   const [submittingExam, setSubmittingExam] = useState(false);
   const [isRunningCode, setIsRunningCode] = useState(false);
@@ -1472,7 +1491,14 @@ function AppContent() {
       if (data.devModeActive !== undefined) {
         setDevModeActive(!!data.devModeActive);
       }
-      if (data.submission) setSubmission(data.submission);
+      if (data.submission) {
+        setSubmission(data.submission);
+        const alreadyDone = ['submitted', 'auto-submitted', 'evaluated'].includes(data.submission.status);
+        if (alreadyDone) {
+          clearPendingSubmissionCache(data.submission.id || data.submission._id).catch(() => {});
+          setHasPendingSubmit(false);
+        }
+      }
 
       if (data.authToken || data.token) {
         const tokenVal = data.authToken || data.token;
@@ -1972,19 +1998,24 @@ function AppContent() {
         tabExitStartTimeRef.current = null;
         return;
       }
-      const now = Date.now();
 
-      // Immediately record start timestamp if not already tracked
-      if (!tabExitStartTimeRef.current) {
-        tabExitStartTimeRef.current = now;
+      // Immediately ignore blurs caused by interacting with embedded Web Preview iframes
+      if (source === 'blur' && isPreviewIframeFocused()) {
+        tabExitStartTimeRef.current = null;
+        setIsFocused(true);
+        return;
       }
-      lastWindowBlurTimeRef.current = now;
-      setIsFocused(false);
 
+      const now = Date.now();
       setTimeout(() => {
-        const active = document.activeElement;
-        if (active && (active.id === 'web-sandbox-preview' || active.tagName === 'IFRAME')) {
-          // Candidate focused into sandbox preview iframe; reset start time
+        if (isPreviewIframeFocused()) {
+          tabExitStartTimeRef.current = null;
+          setIsFocused(true);
+          return;
+        }
+
+        // Only treat blur as tab/window departure if document actually lost focus or visibility became hidden
+        if (source === 'blur' && typeof document.hasFocus === 'function' && document.hasFocus() && document.visibilityState !== 'hidden') {
           tabExitStartTimeRef.current = null;
           setIsFocused(true);
           return;
@@ -2003,6 +2034,12 @@ function AppContent() {
           return;
         }
 
+        if (!tabExitStartTimeRef.current) {
+          tabExitStartTimeRef.current = now;
+        }
+        lastWindowBlurTimeRef.current = now;
+        setIsFocused(false);
+
         // Avoid double-counting if both blur and visibilitychange fire on the same tab switch
         if (now - lastTabWarningTimeRef.current < 1000) {
           return;
@@ -2010,7 +2047,7 @@ function AppContent() {
         lastTabWarningTimeRef.current = now;
 
         setProctoringWarnings(prev => ({ ...prev, tabSwitches: prev.tabSwitches + 1 }));
-      }, 50);
+      }, 80);
     };
 
     const handleFocusGained = (source = 'focus') => {
@@ -2306,6 +2343,8 @@ function AppContent() {
 
   // Proctoring snapshot capture helper & violation dispatcher
   const lastSnapshotTimeRef = useRef({});
+  const lastGlobalMinorSnapshotAtRef = useRef(0);
+  const minorSnapshotCountRef = useRef(0);
   const lastContinuityCheckTimeRef = useRef(Date.now());
   const voiceWarningExpiryRef = useRef(0);
 
@@ -2519,24 +2558,43 @@ function AppContent() {
     }
     const now = Date.now();
     const lastTime = lastSnapshotTimeRef.current[eventType] || 0;
-    const isDiscreteAction = eventType === 'CLIPBOARD_ATTEMPT' || 
-                             eventType === 'RIGHT_CLICK_BLOCKED' ||
-                             eventType === 'DEVTOOLS_OPENED' || 
-                             eventType === 'FULLSCREEN_EXIT' || 
-                             eventType === 'TAB_SWITCH' ||
-                             eventType === 'MULTI_FACE';
-    const cooldownMs = isDiscreteAction ? 2000 : 10000;
+    const isCriticalAction =
+      eventType === 'DEVTOOLS_OPENED' ||
+      eventType === 'FULLSCREEN_EXIT' ||
+      eventType === 'TAB_SWITCH' ||
+      eventType === 'CLIPBOARD_ATTEMPT' ||
+      eventType === 'MINOR_WARNINGS_EXCEEDED';
+    const cooldownMs = isCriticalAction ? 2000 : 20000;
 
     if (lastTime === 0 || (now - lastTime) >= cooldownMs) {
       lastSnapshotTimeRef.current[eventType] = now;
-      captureEvidenceSnapshot(eventType, logDetails);
       logProctoringEvent(submission, eventType, logDetails);
+
+      // Rate-limit non-critical minor snapshots globally (min 15s gap, max 25 per session) to prevent Cloudinary/OOM spikes
+      const canCaptureSnapshot = isCriticalAction || (
+        minorSnapshotCountRef.current < 25 &&
+        (now - lastGlobalMinorSnapshotAtRef.current) >= 15000
+      );
+      if (canCaptureSnapshot) {
+        if (!isCriticalAction) {
+          lastGlobalMinorSnapshotAtRef.current = now;
+          minorSnapshotCountRef.current += 1;
+        }
+        captureEvidenceSnapshot(eventType, logDetails);
+      }
     }
   };
 
-  // Reset violation tracking when resolved so next occurrence triggers snapshot immediately on first call
+  // Reset violation tracking when resolved (do not clear snapshot cooldown on noisy ambient streams)
   const handleProctorResolved = (eventType) => {
-    lastSnapshotTimeRef.current[eventType] = 0;
+    const isNoisyAmbient =
+      eventType === 'VOICE_DETECTED' ||
+      eventType === 'MULTI_FACE' ||
+      eventType === 'FACE_MISSING' ||
+      eventType === 'LOOKING_AWAY';
+    if (!isNoisyAmbient) {
+      lastSnapshotTimeRef.current[eventType] = 0;
+    }
     // Clear snooze cooldown because condition is legitimately resolved; future violation should alert immediately
     if (toastDismissedCooldownRef.current[eventType]) {
       delete toastDismissedCooldownRef.current[eventType];
@@ -2976,12 +3034,16 @@ function AppContent() {
       }
 
       // Continuous monitor for fullscreen exits and tab switches: ensure modal warning overlay is active without spamming log events
-      if (!document.fullscreenElement && fsExitStartTimeRef.current) {
+      if (!getActiveFullscreenElement() && fsExitStartTimeRef.current) {
         setShowWarningModal(true);
       }
 
       if (tabExitStartTimeRef.current) {
-        setShowWarningModal(true);
+        if ((typeof document.hasFocus === 'function' && document.hasFocus()) || isPreviewIframeFocused()) {
+          tabExitStartTimeRef.current = null;
+        } else {
+          setShowWarningModal(true);
+        }
       }
       
       if (active) {
@@ -3940,28 +4002,13 @@ function AppContent() {
               recovery?.telemetry?.outageWindow?.durationSeconds || 0
             );
 
-            // Proactively drain queued offline events without waiting for window.ononline
-            getOfflineEvents(subId).then(async (events) => {
-              if (events && events.length > 0) {
-                const userAuth = getActiveAuthToken();
-                const examToken = getActiveExamToken();
-                const uploads = events.map(ev => 
-                  fetch(`${API_BASE}/tests/proctoring/event/${subId}`, {
-                    method: 'POST',
-                    headers: { 
-                      'Content-Type': 'application/json',
-                      ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
-                      ...(examToken ? { 'x-exam-token': examToken } : {})
-                    },
-                    body: JSON.stringify(ev)
-                  }).then(r => r.ok).catch(() => false)
-                );
-                const results = await Promise.all(uploads);
-                if (results.every(Boolean)) {
-                  clearOfflineEvents(subId);
-                }
-              }
-            }).catch(() => {});
+            // Proactively drain queued offline events sequentially without flooding server
+            const userAuth = getActiveAuthToken();
+            const examToken = getActiveExamToken();
+            drainOfflineProctoringQueues(API_BASE, subId, {
+              ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
+              ...(examToken ? { 'x-exam-token': examToken } : {})
+            }, { includeSnapshots: false }).catch(() => {});
           } else {
             // Retry any unacknowledged pending telemetry from earlier attempt
             const existingPending = getPendingTelemetry();
@@ -3986,6 +4033,8 @@ function AppContent() {
           calibrateServerTime(data);
           // If server finalized submission due to timeout or proctor action, transition to finished
           if (data.status && data.status !== 'started') {
+            clearPendingSubmissionCache(subId).catch(() => {});
+            setHasPendingSubmit(false);
             setFlow('finished');
             setFinishedStep(1);
           }
@@ -4176,6 +4225,7 @@ function AppContent() {
   }, [flow, submission, proctoringWarnings]);
 
   // Auto-sync pending submissions when connection comes back online
+  const inFlightAutoSyncRef = useRef(false);
   useEffect(() => {
     if (!submission || submittingExam) return;
     
@@ -4184,25 +4234,38 @@ function AppContent() {
     const cachedPayload = localStorage.getItem(pendingSubmitKey);
     
     if (cachedPayload) {
+      if (['submitted', 'auto-submitted', 'evaluated'].includes(submission.status)) {
+        clearPendingSubmissionCache(subId).catch(() => {});
+        setHasPendingSubmit(false);
+        return;
+      }
+
       setHasPendingSubmit(true);
       
-      if (isOnline) {
+      if (isOnline && !inFlightAutoSyncRef.current) {
         const syncDraft = async () => {
+          inFlightAutoSyncRef.current = true;
           setSyncStatus('initiating');
           try {
             const payload = await decryptPendingStorage(cachedPayload, subId);
             if (!payload) throw new Error("Unable to decrypt cached offline payload");
+            const userAuth = getActiveAuthToken();
+            const examToken = getActiveExamToken();
             setSyncStatus('uploading');
             const res = await fetch(`${API_BASE}/tests/submit`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
+                ...(examToken ? { 'x-exam-token': examToken } : {})
+              },
               body: JSON.stringify(payload)
             });
             setSyncStatus('processing');
-            const data = await res.json();
-            if (data.success) {
-              localStorage.removeItem(pendingSubmitKey);
-              await deleteOfflineSubmission(subId).catch(() => {});
+            const data = await safeReadJson(res);
+            const { finalized } = isSubmissionFinalizedResponse(res, data);
+            if (finalized) {
+              await clearPendingSubmissionCache(subId);
               flushTelemetryJournal();
               flushAllOfflineStorage(subId).catch(() => {});
               setSyncStatus('completed');
@@ -4215,6 +4278,8 @@ function AppContent() {
           } catch (err) {
             setSyncStatus('failed');
             console.warn("Auto-sync background submission failed:", err.message);
+          } finally {
+            inFlightAutoSyncRef.current = false;
           }
         };
         syncDraft();
@@ -4637,28 +4702,13 @@ function AppContent() {
         sessionStorage.removeItem('bics_exam_token');
       } catch (e) {}
 
-      // Drain any queued offline proctoring snapshots safely
-      getOfflineSnapshots(subId).then(async snapshots => {
-        if (snapshots && snapshots.length > 0) {
-          const userAuth = getActiveAuthToken();
-          const examToken = getActiveExamToken();
-          const uploads = snapshots.map(snap =>
-            fetch(`${API_BASE}/tests/proctoring/snapshot/${subId}`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
-                ...(examToken ? { 'x-exam-token': examToken } : {})
-              },
-              body: JSON.stringify(snap)
-            }).then(r => r.ok).catch(() => false)
-          );
-          const results = await Promise.all(uploads);
-          if (results.every(Boolean)) {
-            clearOfflineSnapshots(subId);
-          }
-        }
-      }).catch(() => {});
+      // Drain any queued offline proctoring snapshots sequentially
+      const userAuth = getActiveAuthToken();
+      const examToken = getActiveExamToken();
+      drainOfflineProctoringQueues(API_BASE, subId, {
+        ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
+        ...(examToken ? { 'x-exam-token': examToken } : {})
+      }, { includeSnapshots: true }).catch(() => {});
 
       stopActiveMediaStreams();
 
@@ -4806,51 +4856,13 @@ function AppContent() {
         }
       }
 
-      // Drain queued offline proctoring events safely with auth (Issue B5)
-      getOfflineEvents(subId).then(async events => {
-        if (events && events.length > 0) {
-          const userAuth = getActiveAuthToken();
-          const examToken = getActiveExamToken();
-          const uploads = events.map(ev => 
-            fetch(`${API_BASE}/tests/proctoring/event/${subId}`, {
-              method: 'POST',
-              headers: { 
-                'Content-Type': 'application/json',
-                ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
-                ...(examToken ? { 'x-exam-token': examToken } : {})
-              },
-              body: JSON.stringify(ev)
-            }).then(r => r.ok).catch(() => false)
-          );
-          const results = await Promise.all(uploads);
-          if (results.every(Boolean)) {
-            clearOfflineEvents(subId);
-          }
-        }
-      });
-
-      // Drain queued offline proctoring snapshots safely with auth (Issue B5)
-      getOfflineSnapshots(subId).then(async snapshots => {
-        if (snapshots && snapshots.length > 0) {
-          const userAuth = getActiveAuthToken();
-          const examToken = getActiveExamToken();
-          const uploads = snapshots.map(snap => 
-            fetch(`${API_BASE}/tests/proctoring/snapshot/${subId}`, {
-              method: 'POST',
-              headers: { 
-                'Content-Type': 'application/json',
-                ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
-                ...(examToken ? { 'x-exam-token': examToken } : {})
-              },
-              body: JSON.stringify(snap)
-            }).then(r => r.ok).catch(() => false)
-          );
-          const results = await Promise.all(uploads);
-          if (results.every(Boolean)) {
-            clearOfflineSnapshots(subId);
-          }
-        }
-      });
+      // Drain queued offline proctoring events & snapshots sequentially with auth
+      const userAuth = getActiveAuthToken();
+      const examToken = getActiveExamToken();
+      drainOfflineProctoringQueues(API_BASE, subId, {
+        ...(userAuth ? { 'Authorization': `Bearer ${userAuth}` } : {}),
+        ...(examToken ? { 'x-exam-token': examToken } : {})
+      }, { includeSnapshots: true }).catch(() => {});
     };
 
     const onOffline = () => {
@@ -5220,7 +5232,7 @@ function AppContent() {
             showQuestionInfoModal={showQuestionInfoModal}
             setShowQuestionInfoModal={setShowQuestionInfoModal}
             showWarningModal={showWarningModal}
-            setShowWarningModal={setShowWarningModal}
+            setShowWarningModal={setWarningModalWithReset}
             proctoringWarnings={proctoringWarnings}
             customModal={customModal}
             setCustomModal={setCustomModal}

@@ -52,21 +52,30 @@ const uploadToCloudinary = (fileBuffer, folder, resourceType = 'auto', customPub
             folder: folder, 
             resource_type: resourceType,
             overwrite: true,
-            invalidate: true
+            invalidate: true,
+            timeout: 15000
         };
         if (customPublicId) {
             options.public_id = customPublicId;
             options.use_filename = true;
             options.unique_filename = false;
         }
+        let settled = false;
         const stream = cloudinary.uploader.upload_stream(
             options,
             (error, result) => {
+                if (settled) return;
+                settled = true;
                 if (error) return reject(error);
                 const rawUrl = result.secure_url || result.url;
                 resolve(formatCloudinaryMediaUrl(rawUrl));
             }
         );
+        stream.on('error', (err) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+        });
         stream.end(fileBuffer);
     });
 };
