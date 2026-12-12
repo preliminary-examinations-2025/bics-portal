@@ -52,6 +52,7 @@ const TestConfigSchema = new mongoose.Schema({
     questions: [QuestionSchema],
     answersReleased: { type: Boolean, default: false }, // Admin release toggle for answer sheets (legacy)
     enableAiEvaluation: { type: Boolean, default: false }, // Toggle for autonomous AI evaluation of web coding questions
+    enablePartialCredit: { type: Boolean, default: false }, // Toggle for partial credit scoring on MCC questions (default false = binary)
     verificationStatus: { type: String, enum: ['not_released', 'released', 'closed'], default: 'not_released' }, // 3-state verification status
     verificationClosedAt: Date,
     isPublished: { type: Boolean, default: false }, // Admin display/publish toggle for student visibility

@@ -1923,6 +1923,7 @@ function PortalApp() {
   const [newExamEnd, setNewExamEnd] = useState('');
   const [newExamQuestions, setNewExamQuestions] = useState([]); // Questions array builder
   const [newExamEnableAiEvaluation, setNewExamEnableAiEvaluation] = useState(false); // Autonomous Web AI evaluation toggle
+  const [newExamEnablePartialCredit, setNewExamEnablePartialCredit] = useState(false); // Partial credit toggle for MCC questions (default false = binary)
   const [imageUploadingIdx, setImageUploadingIdx] = useState(-1); // Question image upload loader tracker
   const [adminExamSubmissions, setAdminExamSubmissions] = useState([]);
   const [adminActiveWebTabs, setAdminActiveWebTabs] = useState({});
@@ -2819,7 +2820,8 @@ int main() {
           startDate: parseLocalDatetime(newExamStart).toISOString(),
           endDate: parseLocalDatetime(newExamEnd).toISOString(),
           questions: newExamQuestions,
-          enableAiEvaluation: Boolean(newExamEnableAiEvaluation)
+          enableAiEvaluation: Boolean(newExamEnableAiEvaluation),
+          enablePartialCredit: Boolean(newExamEnablePartialCredit)
         })
       });
       const data = await res.json();
@@ -2835,6 +2837,7 @@ int main() {
         setNewExamEnd('');
         setNewExamQuestions([]);
         setNewExamEnableAiEvaluation(false);
+        setNewExamEnablePartialCredit(false);
         setCreatorStep(1);
         setEditingQuestionIdx(null);
         setEditingTestConfigId(null);
@@ -2889,6 +2892,7 @@ int main() {
     });
     setNewExamQuestions(normalizedQuestions);
     setNewExamEnableAiEvaluation(Boolean(test.enableAiEvaluation));
+    setNewExamEnablePartialCredit(Boolean(test.enablePartialCredit));
     setCreatorStep(1);
     setEditingQuestionIdx(null);
     setShowTestCreator(true);
@@ -5214,6 +5218,8 @@ int main() {
                     setNewExamQuestions={setNewExamQuestions}
                     newExamEnableAiEvaluation={newExamEnableAiEvaluation}
                     setNewExamEnableAiEvaluation={setNewExamEnableAiEvaluation}
+                    newExamEnablePartialCredit={newExamEnablePartialCredit}
+                    setNewExamEnablePartialCredit={setNewExamEnablePartialCredit}
                     imageUploadingIdx={imageUploadingIdx}
                     handleUploadQuestionImage={handleUploadQuestionImage}
                     adminExamSubmissions={adminExamSubmissions}

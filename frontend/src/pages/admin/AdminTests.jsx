@@ -4,6 +4,7 @@ import { ClipboardList, ShieldAlert, FileEdit, Plus, Loader2, Lock, Check, Uploa
 import RichText from '../../components/RichText';
 import Editor from '@monaco-editor/react';
 import { API_BASE } from '../../config';
+import { calculateMccQuestionScore } from '../../utils/mccScoring';
 
 export const DEFAULT_ACADEMIC_COURSES = [
   { code: "R526CS01T", name: "Introduction to Computer Science", type: "theory" },
@@ -56,6 +57,8 @@ export default function AdminTests({
   setNewExamQuestions,
   newExamEnableAiEvaluation,
   setNewExamEnableAiEvaluation,
+  newExamEnablePartialCredit,
+  setNewExamEnablePartialCredit,
   imageUploadingIdx,
   handleUploadQuestionImage,
   adminExamSubmissions = [],
@@ -295,6 +298,64 @@ export default function AdminTests({
                                   Edit Config
                                 </button>
                                 <button
+                                  type="button"
+                                  className="cf-btn-secondary"
+                                  style={{
+                                    padding: '3px 8px',
+                                    fontSize: '8pt',
+                                    color: t.enablePartialCredit ? '#0369a1' : '#475569',
+                                    borderColor: t.enablePartialCredit ? '#7dd3fc' : '#cbd5e1',
+                                    backgroundColor: t.enablePartialCredit ? '#e0f2fe' : '#f8fafc',
+                                    fontWeight: 'bold',
+                                    cursor: 'pointer'
+                                  }}
+                                  title="Toggle Binary vs. Partial Credit scoring for Multiple Choice Correct (MCC) questions"
+                                  onClick={async () => {
+                                    const nextState = !Boolean(t.enablePartialCredit);
+                                    try {
+                                      const res = await fetch(`${API_BASE}/admin/tests/toggle-partial-credit/${t.id || t._id}`, {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ enabled: nextState })
+                                      });
+                                      const data = await res.json();
+                                      if (!data.success) {
+                                        triggerAlert("Update Error", data.error || "Failed to toggle partial credit mode.");
+                                        return;
+                                      }
+                                      fetchAdminTests();
+                                      if (data.submissionsCount > 0) {
+                                        triggerConfirm(
+                                          "Partial Credit Mode Updated",
+                                          `MCC Partial Credit is now ${data.enablePartialCredit ? 'ON' : 'OFF (Binary)'} for "${t.title}". This test has ${data.submissionsCount} submission(s). Re-evaluate all submissions now to apply the new marking rule?`,
+                                          async () => {
+                                            try {
+                                              const reevalRes = await fetch(`${API_BASE}/admin/tests/reevaluate-all/${t.id || t._id}`, {
+                                                method: 'POST',
+                                                headers: { 'Content-Type': 'application/json' }
+                                              });
+                                              const reevalData = await reevalRes.json();
+                                              if (reevalData.success) {
+                                                triggerAlert("Re-evaluation Complete", reevalData.message || `Re-evaluated ${reevalData.count} submissions.`);
+                                                fetchAdminTests();
+                                                if (fetchExamSubmissions) fetchExamSubmissions(t.id || t._id);
+                                              } else {
+                                                triggerAlert("Re-evaluation Failed", reevalData.error || "Failed to re-evaluate submissions.");
+                                              }
+                                            } catch (err) {
+                                              triggerAlert("Network Error", "Failed to contact API server for re-evaluation.");
+                                            }
+                                          }
+                                        );
+                                      }
+                                    } catch (e) {
+                                      triggerAlert("Network Error", "Unable to contact API server.");
+                                    }
+                                  }}
+                                >
+                                  Partial Credit: {t.enablePartialCredit ? 'ON' : 'OFF'}
+                                </button>
+                                <button
                                   className="cf-btn-secondary"
                                   style={{ padding: '3px 8px', fontSize: '8pt', color: '#1d4ed8', borderColor: '#bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer' }}
                                   onClick={() => {
@@ -524,6 +585,35 @@ export default function AdminTests({
                               When enabled, finalized submissions containing web coding questions (HTML/CSS/JS) are autonomously evaluated by KataAi using strict Zero-PII sanitization and comprehensive marking feedback.
                             </div>
                           </label>
+                        </div>
+
+                        <div style={{ marginTop: '10px', padding: '10px 14px', backgroundColor: newExamEnablePartialCredit ? '#eff6ff' : '#f8fafc', border: `1px solid ${newExamEnablePartialCredit ? '#93c5fd' : '#cbd5e1'}`, borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                          <div>
+                            <div style={{ fontSize: '9pt', fontWeight: 'bold', color: '#002147' }}>
+                              MCC Partial Credit Scoring System
+                            </div>
+                            <div style={{ fontSize: '8pt', color: '#475569', marginTop: '2px' }}>
+                              Applies to Multiple Choice Correct (MCC) questions only: +25% per correct pick and 100% when all correct options are chosen (0 if any incorrect option is selected). Leave OFF for binary all-or-nothing marking.
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            id="enablePartialCreditToggle"
+                            onClick={() => setNewExamEnablePartialCredit && setNewExamEnablePartialCredit(!Boolean(newExamEnablePartialCredit))}
+                            style={{
+                              padding: '6px 14px',
+                              borderRadius: '6px',
+                              fontSize: '8.5pt',
+                              fontWeight: 'bold',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                              border: `1px solid ${newExamEnablePartialCredit ? '#0284c7' : '#94a3b8'}`,
+                              backgroundColor: newExamEnablePartialCredit ? '#0284c7' : '#ffffff',
+                              color: newExamEnablePartialCredit ? '#ffffff' : '#334155'
+                            }}
+                          >
+                            {newExamEnablePartialCredit ? 'ON (Partial Credit)' : 'OFF (Binary)'}
+                          </button>
                         </div>
 
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '15px' }}>
@@ -1013,6 +1103,7 @@ export default function AdminTests({
                                     </label>
                                     <input
                                       type="number"
+                                      step="0.25"
                                       className="cf-input"
                                       min="200"
                                       max="10000"
@@ -1034,6 +1125,7 @@ export default function AdminTests({
                                     </label>
                                     <input
                                       type="number"
+                                      step="0.25"
                                       className="cf-input"
                                       min="16"
                                       max="512"
@@ -1671,13 +1763,12 @@ export default function AdminTests({
                                           const selArr = Array.isArray(ans.selectedOptionIndices) && ans.selectedOptionIndices.length > 0
                                             ? ans.selectedOptionIndices
                                             : (ans.selectedOptionIndex !== undefined && ans.selectedOptionIndex !== null ? [ans.selectedOptionIndex] : []);
-                                          const cSet = new Set(correctArr.map(Number));
-                                          const sSet = new Set(selArr.map(Number));
-                                          let match = cSet.size > 0 && cSet.size === sSet.size;
-                                          if (match) {
-                                            for (let k of cSet) { if (!sSet.has(k)) { match = false; break; } }
-                                          }
-                                          initialScores[ans.questionId] = match ? Number(q.points || 0) : 0;
+                                          initialScores[ans.questionId] = calculateMccQuestionScore(
+                                            Number(q.points || 0),
+                                            correctArr,
+                                            selArr,
+                                            Boolean(relatedTest?.enablePartialCredit)
+                                          ).score;
                                         } else {
                                           const expected = Number(q.correctOptionIndex ?? (Array.isArray(q.correctOptionIndices) ? q.correctOptionIndices[0] : 0));
                                           const candSelected = Number(ans.selectedOptionIndex ?? (Array.isArray(ans.selectedOptionIndices) ? ans.selectedOptionIndices[0] : -1));
@@ -1839,13 +1930,12 @@ export default function AdminTests({
                               const selArr = Array.isArray(ans.selectedOptionIndices) && ans.selectedOptionIndices.length > 0
                                 ? ans.selectedOptionIndices
                                 : (ans.selectedOptionIndex !== undefined && ans.selectedOptionIndex !== null ? [ans.selectedOptionIndex] : []);
-                              const cSet = new Set(correctArr.map(Number));
-                              const sSet = new Set(selArr.map(Number));
-                              let match = cSet.size > 0 && cSet.size === sSet.size;
-                              if (match) {
-                                for (let k of cSet) { if (!sSet.has(k)) { match = false; break; } }
-                              }
-                              calculatedAutoScore = match ? maxPts : 0;
+                              calculatedAutoScore = calculateMccQuestionScore(
+                                maxPts,
+                                correctArr,
+                                selArr,
+                                Boolean(testConfig?.enablePartialCredit)
+                              ).score;
                             } else {
                               const expected = Number(questionConfig.correctOptionIndex ?? (Array.isArray(questionConfig.correctOptionIndices) ? questionConfig.correctOptionIndices[0] : 0));
                               const candSelected = Number(ans.selectedOptionIndex ?? (Array.isArray(ans.selectedOptionIndices) ? ans.selectedOptionIndices[0] : -1));
@@ -1974,6 +2064,7 @@ export default function AdminTests({
                                     <span style={{ fontSize: '9pt', fontWeight: 'bold', color: '#002147' }}>Award Question Score:</span>
                                     <input
                                       type="number"
+                                      step="0.25"
                                       className="cf-input"
                                       style={{ width: '80px', padding: '4px 8px', fontWeight: 'bold', color: '#002147' }}
                                       min={0}
@@ -2168,6 +2259,7 @@ export default function AdminTests({
                                     <span style={{ fontSize: '9pt', fontWeight: 'bold', color: '#002147' }}>Award Question Score:</span>
                                     <input
                                       type="number"
+                                      step="0.25"
                                       className="cf-input"
                                       style={{ width: '80px', padding: '4px 8px', fontWeight: 'bold', color: '#002147' }}
                                       min={0}
@@ -2339,6 +2431,7 @@ export default function AdminTests({
                                     <span style={{ fontSize: '9pt', fontWeight: 'bold', color: '#002147' }}>Award Question Score:</span>
                                     <input
                                       type="number"
+                                      step="0.25"
                                       className="cf-input"
                                       style={{ width: '80px', padding: '4px 8px', fontWeight: 'bold', color: '#002147' }}
                                       min={0}

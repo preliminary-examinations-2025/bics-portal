@@ -221,6 +221,7 @@ router.get('/active', requireAuth, async (req, res) => {
                 startDate: t.startDate,
                 endDate: t.endDate,
                 instructions: t.instructions,
+                enablePartialCredit: Boolean(t.enablePartialCredit),
                 questionsCount: Array.isArray(t.questions) ? t.questions.length : 0,
                 submissionId: foundSub ? (foundSub._id || foundSub.id) : null,
                 submissionStatus: foundSub ? foundSub.status : null,
@@ -322,6 +323,7 @@ router.get('/submitted', requireAuth, async (req, res) => {
                 endDate: test.endDate,
                 answersReleased: isReleased,
                 verificationStatus: vStatus,
+                enablePartialCredit: Boolean(test.enablePartialCredit),
                 submission: {
                     id: sub._id || sub.id,
                     submissionRefId: sub.submissionRefId || null,
@@ -953,7 +955,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
         const qSanitized = (test.questions || []).map(q => sanitizeQuestionForCandidate(q));
 
-        return res.json({ ...test, questions: qSanitized });
+        return res.json({ ...test, enablePartialCredit: Boolean(test.enablePartialCredit), questions: qSanitized });
     } catch (e) {
         return res.status(500).json({ error: e.message });
     }
@@ -2552,6 +2554,7 @@ router.post('/verify-token', async (req, res) => {
                 duration: test.duration,
                 marks: test.marks,
                 instructions: test.instructions,
+                enablePartialCredit: Boolean(test.enablePartialCredit),
                 questions: qSanitized
             },
             submission: submission ? (() => {
@@ -3472,6 +3475,7 @@ router.get('/evaluation/:id', requireAuth, async (req, res) => {
                 marks: test.marks,
                 instructions: test.instructions,
                 verificationStatus: vStatus,
+                enablePartialCredit: Boolean(test.enablePartialCredit),
                 questions: test.questions || []
             },
             submission: {

@@ -1,5 +1,59 @@
 const { executeCode } = require('./codeRunner');
 
+/**
+ * Computes score for a Multiple Choice Correct (MCC) question in either
+ * Binary (all-or-nothing, default) or Partial Credit mode.
+ *
+ * Partial Credit rules (when enablePartialCredit === true):
+ * - Any incorrect option selected OR 0 correct options selected => 0
+ * - All K correct options selected (0 incorrect) => 100% of maxPoints
+ * - Partial subset (1 <= c < K, 0 incorrect) => 25% per correct option (capped at 75% if K > 4)
+ *
+ * @returns {{ score: number, isPartial: boolean, isExactMatch: boolean, correctSelected: number, incorrectSelected: number, totalCorrect: number }}
+ */
+function calculateMccQuestionScore(maxPoints, correctIndices = [], selectedIndices = [], enablePartialCredit = false) {
+    const qPoints = Math.max(0, Number(maxPoints || 0));
+    const correctSet = new Set(
+        (Array.isArray(correctIndices) ? correctIndices : [])
+            .map(Number)
+            .filter(n => Number.isFinite(n))
+    );
+    const selectedSet = new Set(
+        (Array.isArray(selectedIndices) ? selectedIndices : [])
+            .map(Number)
+            .filter(n => Number.isFinite(n))
+    );
+
+    const totalCorrect = correctSet.size;
+    let correctSelected = 0;
+    let incorrectSelected = 0;
+
+    for (const val of selectedSet) {
+        if (correctSet.has(val)) {
+            correctSelected++;
+        } else {
+            incorrectSelected++;
+        }
+    }
+
+    const isExactMatch = totalCorrect > 0 && incorrectSelected === 0 && correctSelected === totalCorrect;
+    if (totalCorrect === 0 || incorrectSelected > 0 || correctSelected === 0) {
+        return { score: 0, isPartial: false, isExactMatch: false, correctSelected, incorrectSelected, totalCorrect };
+    }
+
+    if (isExactMatch) {
+        return { score: qPoints, isPartial: false, isExactMatch: true, correctSelected, incorrectSelected, totalCorrect };
+    }
+
+    if (!enablePartialCredit) {
+        return { score: 0, isPartial: false, isExactMatch: false, correctSelected, incorrectSelected, totalCorrect };
+    }
+
+    const partialFraction = Math.min(0.25 * correctSelected, 0.75);
+    const score = Number((qPoints * partialFraction).toFixed(2));
+    return { score, isPartial: score > 0 && score < qPoints, isExactMatch: false, correctSelected, incorrectSelected, totalCorrect };
+}
+
 function calculateSubmissionScore(submission, test) {
     if (!test || !submission) return submission;
 
@@ -126,20 +180,8 @@ function calculateSubmissionScore(submission, test) {
                         ? ans.selectedOptionIndices
                         : (ans.selectedOptionIndex !== undefined && ans.selectedOptionIndex !== null ? [ans.selectedOptionIndex] : []);
 
-                    const correctSet = new Set(correctArr.map(Number));
-                    const selectedSet = new Set(selectedArr.map(Number));
-
-                    // Strict all-or-nothing: marks are ONLY awarded when all correct options are selected and no incorrect options
-                    let isExactMatch = correctSet.size > 0 && correctSet.size === selectedSet.size;
-                    if (isExactMatch) {
-                        for (let val of correctSet) {
-                            if (!selectedSet.has(val)) {
-                                isExactMatch = false;
-                                break;
-                            }
-                        }
-                    }
-                    ans.score = isExactMatch ? qPoints : 0;
+                    const mccResult = calculateMccQuestionScore(qPoints, correctArr, selectedArr, Boolean(test.enablePartialCredit));
+                    ans.score = mccResult.score;
                 } else {
                     // Single Choice Correct (SCC)
                     const expectedIndex = quest.correctOptionIndex !== undefined && quest.correctOptionIndex !== null
@@ -204,15 +246,16 @@ function calculateSubmissionScore(submission, test) {
     });
 
     const rawTotal = mcqPoints + codingPoints + webPoints;
-    const finalTotal = Math.min(rawTotal, testMaxMarks);
+    const finalTotal = Number(Math.min(rawTotal, testMaxMarks).toFixed(2));
+    const roundedMcq = Number(mcqPoints.toFixed(2));
 
     submission.score = finalTotal;
     submission.totalScore = finalTotal;
 
     submission.evaluation = submission.evaluation || {};
-    submission.evaluation.mcqScore = mcqPoints;
-    submission.evaluation.codingScore = codingPoints + webPoints;
-    submission.evaluation.webScore = webPoints;
+    submission.evaluation.mcqScore = roundedMcq;
+    submission.evaluation.codingScore = Number((codingPoints + webPoints).toFixed(2));
+    submission.evaluation.webScore = Number(webPoints.toFixed(2));
     submission.evaluation.totalScore = finalTotal;
     submission.evaluation.score = finalTotal;
     submission.evaluation.maxScore = testMaxMarks;
@@ -302,14 +345,14 @@ function calculateCodingScoreFast(submission, test) {
 
     const mcqScore = Number(submission.evaluation?.mcqScore || 0);
     const rawTotal = mcqScore + totalCodingPoints + totalWebPoints;
-    const finalTotal = Math.min(rawTotal, testMaxMarks);
+    const finalTotal = Number(Math.min(rawTotal, testMaxMarks).toFixed(2));
 
     submission.score = finalTotal;
     submission.totalScore = finalTotal;
 
     submission.evaluation = submission.evaluation || {};
-    submission.evaluation.codingScore = totalCodingPoints + totalWebPoints;
-    submission.evaluation.webScore = totalWebPoints;
+    submission.evaluation.codingScore = Number((totalCodingPoints + totalWebPoints).toFixed(2));
+    submission.evaluation.webScore = Number(totalWebPoints.toFixed(2));
     submission.evaluation.totalScore = finalTotal;
     submission.evaluation.score = finalTotal;
     submission.evaluation.maxScore = testMaxMarks;
@@ -695,6 +738,7 @@ function calculateMarksLedgerEntry(m, type) {
 }
 
 module.exports = {
+    calculateMccQuestionScore,
     calculateSubmissionScore,
     recalculateMCQScore,
     calculateCodingScoreFast,

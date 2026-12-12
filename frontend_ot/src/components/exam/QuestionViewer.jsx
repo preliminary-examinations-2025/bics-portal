@@ -319,7 +319,9 @@ export const QuestionViewer = ({
               <RichText
                 text={
                   (currentQuestion.isMultiChoice || currentQuestion.type === 'mcc' || currentQuestion.category === 'Multiple Choice')
-                    ? "Select one or more correct options from the right workspace panel."
+                    ? (test?.enablePartialCredit
+                        ? "Select one or more correct options from the right workspace panel. **Partial Credit Enabled:** +25% per correct selection (100% if all correct); selecting any incorrect option yields 0."
+                        : "Select one or more correct options from the right workspace panel. **Binary Marking:** All correct options must be selected for full marks.")
                     : "Select the correct response option from the right workspace panel."
                 }
                 style={{ fontSize: '9pt', color: '#64748b', lineHeight: '1.45', fontStyle: 'italic' }}

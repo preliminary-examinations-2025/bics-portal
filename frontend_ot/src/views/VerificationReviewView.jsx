@@ -8,6 +8,7 @@ import { RichText } from '../components/common/RichText';
 import { CenteredFooter } from '../components/common/CenteredFooter';
 import { ObjectionModal } from '../components/verification/ObjectionModal';
 import { buildWebPreviewSrcDoc } from '../utils/webPreviewBuilder';
+import { calculateMccQuestionScore } from '../utils/mccScoring';
 
 export function VerificationReviewView({
   candidate,
@@ -65,15 +66,18 @@ export function VerificationReviewView({
     if (q.type === 'mcq' || q.type === 'scc' || q.type === 'mcc') {
       const isMulti = Boolean(q.type === 'mcc' || q.isMultiChoice === true || (Array.isArray(q.correctOptionIndices) && q.correctOptionIndices.length > 1));
       if (isMulti) {
-        const correctSet = new Set(Array.isArray(q.correctOptionIndices) ? q.correctOptionIndices.map(Number) : (q.correctOptionIndex !== undefined && q.correctOptionIndex !== null ? [Number(q.correctOptionIndex)] : []));
-        const selectedSet = new Set(Array.isArray(ans.selectedOptionIndices) ? ans.selectedOptionIndices.map(Number) : (ans.selectedOptionIndex !== undefined && ans.selectedOptionIndex !== null ? [Number(ans.selectedOptionIndex)] : []));
-        let isExactMatch = correctSet.size > 0 && correctSet.size === selectedSet.size;
-        if (isExactMatch) {
-          for (let val of correctSet) {
-            if (!selectedSet.has(val)) { isExactMatch = false; break; }
-          }
-        }
-        return isExactMatch ? Number(q.points || 0) : 0;
+        const correctArr = Array.isArray(q.correctOptionIndices)
+          ? q.correctOptionIndices
+          : (q.correctOptionIndex !== undefined && q.correctOptionIndex !== null ? [q.correctOptionIndex] : []);
+        const selectedArr = Array.isArray(ans.selectedOptionIndices)
+          ? ans.selectedOptionIndices
+          : (ans.selectedOptionIndex !== undefined && ans.selectedOptionIndex !== null ? [ans.selectedOptionIndex] : []);
+        return calculateMccQuestionScore(
+          Number(q.points || 0),
+          correctArr,
+          selectedArr,
+          Boolean(test?.enablePartialCredit)
+        ).score;
       }
       const expected = Number(q.correctOptionIndex ?? (Array.isArray(q.correctOptionIndices) ? q.correctOptionIndices[0] : 0));
       const candSel = Number(ans.selectedOptionIndex ?? (Array.isArray(ans.selectedOptionIndices) ? ans.selectedOptionIndices[0] : -1));
@@ -599,9 +603,19 @@ export function VerificationReviewView({
                     <div style={{ fontSize: '9pt', fontWeight: 'bold', color: '#475569', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span>Options Evaluation:</span>
                       {isMulti && (
-                        <span style={{ fontSize: '8pt', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 7px', borderRadius: '4px', textTransform: 'none' }}>
-                          Multiple Choice Correct
-                        </span>
+                        <>
+                          <span style={{ fontSize: '8pt', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 7px', borderRadius: '4px', textTransform: 'none' }}>
+                            Multiple Choice Correct
+                          </span>
+                          <span style={{ fontSize: '7.5pt', color: test?.enablePartialCredit ? '#0369a1' : '#475569', backgroundColor: test?.enablePartialCredit ? '#e0f2fe' : '#f1f5f9', border: `1px solid ${test?.enablePartialCredit ? '#bae6fd' : '#cbd5e1'}`, padding: '1px 7px', borderRadius: '4px', textTransform: 'none' }}>
+                            {test?.enablePartialCredit ? 'Partial Credit Mode' : 'Binary Mode'}
+                          </span>
+                          {test?.enablePartialCredit && qScore > 0 && qScore < Number(q.points || 0) && (
+                            <span style={{ fontSize: '7.5pt', color: '#047857', backgroundColor: '#d1fae5', padding: '1px 7px', borderRadius: '4px', textTransform: 'none' }}>
+                              Partial Credit Awarded ({qScore} / {Number(q.points || 0)})
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                     {(q.options || []).map((opt, optIdx) => {

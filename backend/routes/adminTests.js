@@ -189,9 +189,53 @@ router.post('/toggle-publish/:id', async (req, res) => {
     }
 });
 
+// 4.1 Toggle Partial Credit MCC Scoring Mode (Admin only)
+router.post('/toggle-partial-credit/:id', async (req, res) => {
+    const { id } = req.params;
+    const explicitEnabled = req.body && typeof req.body.enabled === 'boolean' ? req.body.enabled : null;
+    try {
+        let enablePartialCredit = false;
+        let submissionsCount = 0;
+        if (dbState.useMongo) {
+            const test = await findTestConfig(id);
+            if (!test) {
+                return res.status(404).json({ success: false, error: "Test configuration not found." });
+            }
+            test.enablePartialCredit = explicitEnabled !== null ? explicitEnabled : !Boolean(test.enablePartialCredit);
+            await test.save();
+            enablePartialCredit = Boolean(test.enablePartialCredit);
+            submissionsCount = await TestSubmissionModel.countDocuments({
+                $or: [{ testId: test._id }, { testId: String(test._id) }, { testId: String(id) }],
+                isDeleted: { $ne: true }
+            });
+            await logSystemAction('admin', 'PARTIAL_CREDIT_TOGGLE', `Set enablePartialCredit for test "${test.title}" (${id}) to ${enablePartialCredit}`, 'info');
+        } else {
+            const db = getJSONData();
+            db.tests = db.tests || [];
+            db.testSubmissions = db.testSubmissions || [];
+            const targetId = resolveToObjectId(String(id));
+            const test = db.tests.find(t => !t.isDeleted && (String(t.id || t._id) === targetId || String(t.id || t._id) === String(id)));
+            if (!test) {
+                return res.status(404).json({ success: false, error: "Test configuration not found." });
+            }
+            test.enablePartialCredit = explicitEnabled !== null ? explicitEnabled : !Boolean(test.enablePartialCredit);
+            enablePartialCredit = Boolean(test.enablePartialCredit);
+            submissionsCount = db.testSubmissions.filter(s => !s.isDeleted && (
+                String(s.testId) === String(test.id || test._id) || String(s.testId) === String(targetId) || String(s.testId) === String(id)
+            )).length;
+            saveJSONData(db);
+            await logSystemAction('admin', 'PARTIAL_CREDIT_TOGGLE', `Set enablePartialCredit for test "${test.title}" (${id}) to ${enablePartialCredit}`, 'info');
+        }
+        return res.json({ success: true, enablePartialCredit, submissionsCount });
+    } catch (e) {
+        console.error(e);
+        return res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 // 5. Create/configure a test (Admin only)
 router.post('/', async (req, res) => {
-    const { _id, id, title, course, courseCode, marks, instructions, duration, startDate, endDate, questions, isPublished, enableAiEvaluation } = req.body;
+    const { _id, id, title, course, courseCode, marks, instructions, duration, startDate, endDate, questions, isPublished, enableAiEvaluation, enablePartialCredit } = req.body;
     if (!title || !duration || !startDate || !endDate) {
         return res.status(400).json({ error: "Title, Duration, Start Date, and End Date are required" });
     }
@@ -266,6 +310,7 @@ router.post('/', async (req, res) => {
                 savedTest.questions = normalizedQuestions;
                 if (isPublished !== undefined) savedTest.isPublished = isPublished;
                 if (enableAiEvaluation !== undefined) savedTest.enableAiEvaluation = Boolean(enableAiEvaluation);
+                if (enablePartialCredit !== undefined) savedTest.enablePartialCredit = Boolean(enablePartialCredit);
                 await savedTest.save();
             } else {
                 savedTest = new TestConfigModel({ 
@@ -279,7 +324,8 @@ router.post('/', async (req, res) => {
                     endDate: new Date(endDate), 
                     questions: normalizedQuestions, 
                     isPublished: isPublished || false,
-                    enableAiEvaluation: Boolean(enableAiEvaluation || false)
+                    enableAiEvaluation: Boolean(enableAiEvaluation || false),
+                    enablePartialCredit: Boolean(enablePartialCredit || false)
                 });
                 await savedTest.save();
             }
@@ -303,6 +349,7 @@ router.post('/', async (req, res) => {
                     };
                     if (isPublished !== undefined) db.tests[idx].isPublished = isPublished;
                     if (enableAiEvaluation !== undefined) db.tests[idx].enableAiEvaluation = Boolean(enableAiEvaluation);
+                    if (enablePartialCredit !== undefined) db.tests[idx].enablePartialCredit = Boolean(enablePartialCredit);
                     savedTest = db.tests[idx];
                 }
             }
@@ -322,7 +369,8 @@ router.post('/', async (req, res) => {
                     questions: normalizedQuestions,
                     answersReleased: false,
                     isPublished: isPublished || false,
-                    enableAiEvaluation: Boolean(enableAiEvaluation || false)
+                    enableAiEvaluation: Boolean(enableAiEvaluation || false),
+                    enablePartialCredit: Boolean(enablePartialCredit || false)
                 };
                 db.tests.push(savedTest);
             }
