@@ -126,6 +126,12 @@ export default function Sidebar({
             <button className={`sidebar-item ${view === 'admin_results' ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={() => { setView('admin_results'); setIsMobileSidebarOpen(false); }}>
               <Award size={16} style={{ color: '#059669' }} /> Results Control
             </button>
+            <button className={`sidebar-item ${view === 'admin_transcripts' ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={() => { setView('admin_transcripts'); setIsMobileSidebarOpen(false); }}>
+              <Scroll size={16} style={{ color: '#0284c7' }} /> Transcripts Vault
+            </button>
+            <button className={`sidebar-item ${view === 'admin_backlogs' ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={() => { setView('admin_backlogs'); setIsMobileSidebarOpen(false); }}>
+              <RotateCcw size={16} style={{ color: '#b45309' }} /> Backlogs &amp; Re-ESE
+            </button>
 
             {/* 5. SYSTEM */}
             <div className="sidebar-category" style={{ borderTop: '1px solid #e2e8f0', marginTop: '6px', paddingTop: '10px' }}>System</div>
@@ -383,20 +389,26 @@ export default function Sidebar({
                   )}
                 </button>
                 <button 
-                  className="dropdown-item" 
-                  disabled 
-                  title="Coming soon"
-                  style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                  className={`dropdown-item ${view === 'transcripts' ? 'active' : ''}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  onClick={() => { setView('transcripts'); setIsMobileSidebarOpen(false); }}
                 >
-                  <Scroll size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Transcripts
+                  <Scroll size={14} style={{ flexShrink: 0, color: '#3b5998' }} />
+                  <span>Transcripts</span>
+                  {systemConfig?.transcriptsPortalActive && (
+                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 5px', borderRadius: '8px', backgroundColor: '#dcfce7', color: '#166534', fontWeight: 'bold' }}>Ready</span>
+                  )}
                 </button>
                 <button 
-                  className="dropdown-item" 
-                  disabled 
-                  title="Coming soon"
-                  style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                  className={`dropdown-item ${view === 'backlogs' ? 'active' : ''}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  onClick={() => { setView('backlogs'); setIsMobileSidebarOpen(false); }}
                 >
-                  <RotateCcw size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Revaluation
+                  <RotateCcw size={14} style={{ flexShrink: 0, color: '#b45309' }} />
+                  <span>Backlogs</span>
+                  {systemConfig?.reEseRegistrationOpen && (
+                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 5px', borderRadius: '8px', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 'bold' }}>Open</span>
+                  )}
                 </button>
               </div>
             )}

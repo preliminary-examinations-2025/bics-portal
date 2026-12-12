@@ -7,6 +7,8 @@ const {
     persistOtrfPdfArtifact
 } = require('./otrfReportPdf');
 const pdfCommon = require('./pdfCommon');
+const { generateSemesterTranscriptPdfBuffer } = require('./transcriptPdf');
+const { generateReEseAdmitCardPdfBuffer } = require('./reEseAdmitCardPdf');
 
 module.exports = {
     generateHallTicketPdfBuffer,
@@ -18,5 +20,7 @@ module.exports = {
     generateOtrfVerificationHash,
     resolveOtrfArtifactMeta,
     persistOtrfPdfArtifact,
+    generateSemesterTranscriptPdfBuffer,
+    generateReEseAdmitCardPdfBuffer,
     pdfCommon
 };

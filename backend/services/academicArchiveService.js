@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const {
     dbState,
     getArchiveJSONData,
@@ -11,9 +12,30 @@ const {
     ArchiveStudentTranscriptModel,
     ArchiveCourseRepeatAssignmentModel,
     ArchiveResultBatchModel,
+    ArchiveReEseRegistrationModel,
     ConfigModel,
     CandidateModel
 } = require('../models');
+
+const TRANSCRIPT_HMAC_SECRET = process.env.JWT_SECRET || 'bics_transcript_verification_secret_2026';
+
+function computeTranscriptVerificationHash(permKey, revision = 1, semesters = [], cumulativeCgpa = 0) {
+    const semSummary = (semesters || [])
+        .map(s => `${s.semesterCode}:${s.sgpa}:${(s.courses || []).map(c => `${c.courseCode}=${c.finalScore}:${c.grade}`).join(',')}`)
+        .join('|');
+    return crypto
+        .createHmac('sha256', TRANSCRIPT_HMAC_SECRET)
+        .update(`${String(permKey).toUpperCase()}:REV${revision}:${cumulativeCgpa}:${semSummary}`)
+        .digest('hex')
+        .slice(0, 16)
+        .toUpperCase();
+}
+
+function generateTranscriptRefId(studentId = '') {
+    const clean = String(studentId || 'STD').replace(/[^A-Z0-9]/gi, '').slice(-6).toUpperCase() || 'STD';
+    const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+    return `TRN-2026-${clean}-${rand}`;
+}
 
 function useArchiveMongoDb() {
     return Boolean(dbState.useArchiveMongo || (dbState.useMongo && dbState.archiveConnected));
@@ -245,17 +267,32 @@ async function upsertTranscriptRecord(record) {
     const key = String(record.permanentStudentKey || record.studentId || '').trim().toUpperCase();
     if (!key) throw new Error('permanentStudentKey is required for archive transcript');
 
+    const existing = await getTranscriptByKey(key);
+    const rev = Number(record.transcriptRevision ?? existing?.transcriptRevision ?? 1);
+    const refId = record.transcriptRefId || existing?.transcriptRefId || generateTranscriptRefId(record.studentId || key);
+    const sems = Array.isArray(record.semesters) ? record.semesters : (existing?.semesters || []);
+    const cgpa = Number(record.cumulativeCgpa ?? existing?.cumulativeCgpa ?? 0);
+    const verifyHash = computeTranscriptVerificationHash(key, rev, sems, cgpa);
+
+    const payload = {
+        ...record,
+        permanentStudentKey: key,
+        transcriptRefId: refId,
+        transcriptRevision: rev,
+        transcriptVerificationHash: verifyHash
+    };
+
     if (useArchiveMongoDb()) {
         return await ArchiveStudentTranscriptModel.findOneAndUpdate(
             { permanentStudentKey: key },
-            { $set: { ...record, permanentStudentKey: key } },
+            { $set: payload },
             { upsert: true, new: true }
         ).lean();
     }
     const arch = getArchiveJSONData();
     arch.studentTranscripts = arch.studentTranscripts || [];
     const idx = arch.studentTranscripts.findIndex(t => String(t.permanentStudentKey).toUpperCase() === key);
-    const updated = { ...record, permanentStudentKey: key, updatedAt: new Date().toISOString() };
+    const updated = { ...payload, updatedAt: new Date().toISOString() };
     if (idx !== -1) arch.studentTranscripts[idx] = { ...arch.studentTranscripts[idx], ...updated };
     else arch.studentTranscripts.push(updated);
     saveArchiveJSONData(arch);
@@ -372,6 +409,71 @@ async function getCoursesForCandidate(cand, semesterCode = null) {
     return [...semCourses.map(c => ({ ...c, isRepeatCourse: activeRepeatCodes.has(c.courseCode) })), ...extras];
 }
 
+async function listReEseRegistrations(filter = {}) {
+    if (useArchiveMongoDb()) {
+        const q = {};
+        if (filter.originSemesterCode) q.originSemesterCode = String(filter.originSemesterCode).trim().toUpperCase();
+        if (filter.permanentStudentKey) q.permanentStudentKey = String(filter.permanentStudentKey).trim().toUpperCase();
+        if (filter.registrationRefId) q.registrationRefId = String(filter.registrationRefId).trim().toUpperCase();
+        return await ArchiveReEseRegistrationModel.find(q).sort({ submittedAt: -1 }).lean();
+    }
+    const arch = getArchiveJSONData();
+    return (arch.reEseRegistrations || []).filter(r => {
+        if (filter.originSemesterCode && String(r.originSemesterCode).toUpperCase() !== String(filter.originSemesterCode).trim().toUpperCase()) return false;
+        if (filter.permanentStudentKey && String(r.permanentStudentKey).toUpperCase() !== String(filter.permanentStudentKey).trim().toUpperCase()) return false;
+        if (filter.registrationRefId && String(r.registrationRefId).toUpperCase() !== String(filter.registrationRefId).trim().toUpperCase()) return false;
+        return true;
+    });
+}
+
+async function upsertReEseRegistration(doc) {
+    const key = String(doc.permanentStudentKey || '').trim().toUpperCase();
+    const sem = String(doc.originSemesterCode || '').trim().toUpperCase();
+    const refId = String(doc.registrationRefId || '').trim().toUpperCase();
+    if (!key || !sem || !refId) throw new Error('permanentStudentKey, originSemesterCode, and registrationRefId are required');
+
+    if (useArchiveMongoDb()) {
+        return await ArchiveReEseRegistrationModel.findOneAndUpdate(
+            { registrationRefId: refId },
+            { $set: { ...doc, registrationRefId: refId, permanentStudentKey: key, originSemesterCode: sem } },
+            { upsert: true, new: true }
+        ).lean();
+    }
+    const arch = getArchiveJSONData();
+    arch.reEseRegistrations = arch.reEseRegistrations || [];
+    const idx = arch.reEseRegistrations.findIndex(r => String(r.registrationRefId).toUpperCase() === refId);
+    const saved = { ...doc, registrationRefId: refId, permanentStudentKey: key, originSemesterCode: sem, updatedAt: new Date().toISOString() };
+    if (idx !== -1) arch.reEseRegistrations[idx] = saved;
+    else arch.reEseRegistrations.push(saved);
+    saveArchiveJSONData(arch);
+    return saved;
+}
+
+async function updateRepeatAssignmentRecord(filter, updates) {
+    const key = String(filter.permanentStudentKey || '').trim().toUpperCase();
+    const cCode = String(filter.courseCode || '').trim().toUpperCase();
+    const origSem = String(filter.originSemesterCode || '').trim().toUpperCase();
+
+    if (useArchiveMongoDb()) {
+        const q = { permanentStudentKey: key, courseCode: cCode };
+        if (origSem) q.originSemesterCode = origSem;
+        return await ArchiveCourseRepeatAssignmentModel.findOneAndUpdate(q, { $set: updates }, { new: true }).lean();
+    }
+    const arch = getArchiveJSONData();
+    arch.repeatAssignments = arch.repeatAssignments || [];
+    const idx = arch.repeatAssignments.findIndex(r =>
+        String(r.permanentStudentKey).toUpperCase() === key &&
+        String(r.courseCode).toUpperCase() === cCode &&
+        (!origSem || String(r.originSemesterCode).toUpperCase() === origSem)
+    );
+    if (idx !== -1) {
+        arch.repeatAssignments[idx] = { ...arch.repeatAssignments[idx], ...updates, updatedAt: new Date().toISOString() };
+        saveArchiveJSONData(arch);
+        return arch.repeatAssignments[idx];
+    }
+    return null;
+}
+
 module.exports = {
     useArchiveMongoDb,
     normalizeCourseDoc,
@@ -386,5 +488,10 @@ module.exports = {
     upsertTranscriptRecord,
     listRepeatAssignments,
     linkOperationalCandidateToArchive,
-    getCoursesForCandidate
+    getCoursesForCandidate,
+    computeTranscriptVerificationHash,
+    generateTranscriptRefId,
+    listReEseRegistrations,
+    upsertReEseRegistration,
+    updateRepeatAssignmentRecord
 };

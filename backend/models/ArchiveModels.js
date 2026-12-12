@@ -87,13 +87,20 @@ const ArchiveStudentTranscriptSchema = new mongoose.Schema({
     cumulativeCgpa: { type: Number, default: 0 },
     totalCreditsRegistered: { type: Number, default: 0 },
     totalCreditsEarned: { type: Number, default: 0 },
+    transcriptRefId: { type: String, default: '' },
+    transcriptRevision: { type: Number, default: 1 },
+    transcriptVerificationHash: { type: String, default: '' },
+    transcriptWithheld: { type: Boolean, default: false },
+    transcriptWithholdReason: { type: String, default: '' },
     reExamRecords: [{
         courseCode: String,
         semesterCode: String,
         requestType: String,
         originalScore: Number,
         revisedScore: Number,
+        originalGrade: String,
         revisedGrade: String,
+        registrationRefId: String,
         status: String,
         updatedAt: Date
     }]
@@ -175,11 +182,73 @@ const ArchiveResultBatchSchema = new mongoose.Schema({
     }]
 }, { versionKey: false, timestamps: true });
 
+const ArchiveReEseCourseSchema = new mongoose.Schema({
+    courseCode: { type: String, required: true },
+    courseName: { type: String, required: true },
+    courseType: { type: String, enum: ['theory', 'lab'], default: 'theory' },
+    credits: { type: Number, default: 4 },
+    taMaxWeight: { type: Number, default: 20 },
+    mstMaxWeight: { type: Number, default: 30 },
+    eseMaxWeight: { type: Number, default: 50 },
+    passingScore: { type: Number, default: 60 },
+    componentMinPercent: { type: Number, default: 40 },
+    frozenTa: { type: Number, default: 0 },
+    frozenMst: { type: Number, default: 0 },
+    originalEse: { type: Number, default: 0 },
+    originalFinalScore: { type: Number, default: 0 },
+    originalGrade: { type: String, default: 'FF' },
+    registrationStatus: {
+        type: String,
+        enum: ['registered', 'marks_entered', 'pending_review', 'evaluated_pass', 'evaluated_fail', 'absent'],
+        default: 'registered'
+    },
+    newEseRaw: { type: Number, default: null },
+    newScaledEse: { type: Number, default: 0 },
+    counterfoilCode: { type: String, default: '' },
+    linkedTestSubmissionId: { type: String, default: '' },
+    componentMinPassed: { type: Boolean, default: true },
+    componentShortfalls: { type: [String], default: [] },
+    componentReviewStatus: {
+        type: String,
+        enum: ['not_required', 'pending_review', 'condoned_pass', 'failed_enforced'],
+        default: 'not_required'
+    },
+    componentReviewNote: { type: String, default: '' },
+    componentReviewedBy: { type: String, default: '' },
+    componentReviewedAt: Date,
+    revisedRawScore: { type: Number, default: null },
+    revisedFinalScore: { type: Number, default: null },
+    revisedGrade: { type: String, default: '' },
+    revisedGradePoint: { type: Number, default: 0 },
+    revisedStatus: { type: String, default: '' },
+    evaluatedBy: { type: String, default: '' },
+    evaluatedAt: Date
+}, { _id: false });
+
+const ArchiveReEseRegistrationSchema = new mongoose.Schema({
+    registrationRefId: { type: String, required: true, unique: true },
+    permanentStudentKey: { type: String, required: true },
+    studentId: { type: String, required: true },
+    rollNo: { type: String, default: '' },
+    candidateName: { type: String, required: true },
+    originSemesterCode: { type: String, required: true },
+    academicTerm: { type: String, default: '' },
+    candidateDeclarationAccepted: { type: Boolean, default: true },
+    registeredAllEligibleAtOnce: { type: Boolean, default: true },
+    courses: [ArchiveReEseCourseSchema],
+    submittedAt: Date,
+    finalizedAt: Date,
+    finalizedBy: { type: String, default: '' },
+    auditNotes: { type: String, default: '' }
+}, { versionKey: false, timestamps: true });
+ArchiveReEseRegistrationSchema.index({ permanentStudentKey: 1, originSemesterCode: 1 });
+
 const ArchiveSemesterModel = archiveConnection.model('ArchiveSemester', ArchiveSemesterSchema, 'archive_semesters');
 const ArchiveCourseModel = archiveConnection.model('ArchiveCourse', ArchiveCourseSchema, 'archive_courses');
 const ArchiveStudentTranscriptModel = archiveConnection.model('ArchiveStudentTranscript', ArchiveStudentTranscriptSchema, 'archive_student_transcripts');
 const ArchiveCourseRepeatAssignmentModel = archiveConnection.model('ArchiveCourseRepeatAssignment', ArchiveCourseRepeatAssignmentSchema, 'archive_course_repeat_assignments');
 const ArchiveResultBatchModel = archiveConnection.model('ArchiveResultBatch', ArchiveResultBatchSchema, 'archive_result_batches');
+const ArchiveReEseRegistrationModel = archiveConnection.model('ArchiveReEseRegistration', ArchiveReEseRegistrationSchema, 'archive_re_ese_registrations');
 
 module.exports = {
     ArchiveSemesterSchema,
@@ -191,5 +260,8 @@ module.exports = {
     ArchiveCourseRepeatAssignmentSchema,
     ArchiveCourseRepeatAssignmentModel,
     ArchiveResultBatchSchema,
-    ArchiveResultBatchModel
+    ArchiveResultBatchModel,
+    ArchiveReEseCourseSchema,
+    ArchiveReEseRegistrationSchema,
+    ArchiveReEseRegistrationModel
 };

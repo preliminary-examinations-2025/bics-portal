@@ -26,6 +26,9 @@ import ExitFormView from './pages/ExitFormView';
 import ChangePassword from './pages/ChangePassword';
 import StudentObjectionsView from './pages/StudentObjectionsView';
 import StudentResultsView from './pages/StudentResultsView';
+import StudentTranscriptsView from './pages/StudentTranscriptsView';
+import TranscriptVerifyView from './pages/TranscriptVerifyView';
+import StudentBacklogsView from './pages/StudentBacklogsView';
 
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminCandidates from './pages/admin/AdminCandidates';
@@ -42,6 +45,8 @@ import AdminAttendance from './pages/admin/AdminAttendance';
 import AdminCounterfoilView from './pages/admin/AdminCounterfoilView';
 import AdminMarksLedger from './pages/admin/AdminMarksLedger';
 import AdminResults from './pages/admin/AdminResults';
+import AdminTranscripts from './pages/admin/AdminTranscripts';
+import AdminBacklogsReEse from './pages/admin/AdminBacklogsReEse';
 import AdminDatabaseViewer from './pages/admin/AdminDatabaseViewer';
 import AdminEmails from './pages/admin/AdminEmails';
 import AdminKataManager from './pages/admin/AdminKataManager';
@@ -210,6 +215,10 @@ const PATH_TO_VIEW_MAP = {
   '/main/student/results': 'results',
   '/academic/results': 'results',
   '/main/academic/results': 'results',
+  '/student/transcripts': 'transcripts',
+  '/main/student/transcripts': 'transcripts',
+  '/student/backlogs': 'backlogs',
+  '/main/student/backlogs': 'backlogs',
   '/admin/dashboard': 'admin',
   '/main/admin/dashboard': 'admin',
   '/admin/candidates': 'admin_candidates',
@@ -228,6 +237,10 @@ const PATH_TO_VIEW_MAP = {
   '/admin/marks-ledger': 'admin_marks_ledger',
   '/admin/results': 'admin_results',
   '/main/admin/results': 'admin_results',
+  '/admin/transcripts': 'admin_transcripts',
+  '/main/admin/transcripts': 'admin_transcripts',
+  '/admin/backlogs': 'admin_backlogs',
+  '/main/admin/backlogs': 'admin_backlogs',
   '/admin/database': 'admin_database',
   '/admin/emails': 'admin_emails',
   '/admin/media': 'admin_media',
@@ -458,6 +471,10 @@ function PortalApp() {
     const isClean = typeof window !== 'undefined' && (window.location.search.includes('clean=1') || window.location.pathname.includes('/logout'));
     if (isClean) return 'login';
 
+    if (location.pathname.includes('/verify-transcript/')) {
+      return 'verify_transcript';
+    }
+
     const norm = location.pathname.startsWith('/main/') ? location.pathname.replace(/^\/main/, '') : location.pathname;
     const matched = PATH_TO_VIEW_MAP[location.pathname] !== undefined ? PATH_TO_VIEW_MAP[location.pathname] : PATH_TO_VIEW_MAP[norm];
 
@@ -492,6 +509,8 @@ function PortalApp() {
     endsem: '/support/feedback',
     exit: '/exit/form',
     results: '/student/results',
+    transcripts: '/student/transcripts',
+    backlogs: '/student/backlogs',
     admin: '/admin/dashboard',
     admin_candidates: '/admin/candidates',
     admin_attendance: '/admin/attendance',
@@ -507,6 +526,8 @@ function PortalApp() {
     admin_counterfoil: '/admin/counterfoil',
     admin_marks_ledger: '/admin/marks-ledger',
     admin_results: '/admin/results',
+    admin_transcripts: '/admin/transcripts',
+    admin_backlogs: '/admin/backlogs',
     admin_database: '/admin/database',
     admin_emails: '/admin/emails',
     admin_media: '/admin/media',
@@ -533,10 +554,10 @@ function PortalApp() {
     if (targetView === 'login') return true;
     if (targetView === 'changepassword') return true;
     if (role === 'admin') {
-      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_courses', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_results', 'admin_kata'].includes(targetView);
+      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_courses', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_results', 'admin_transcripts', 'admin_backlogs', 'admin_kata'].includes(targetView);
     }
     if (isStudentRole(role)) {
-      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'results', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
+      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'results', 'transcripts', 'backlogs', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
     }
     return false;
   };
@@ -776,6 +797,10 @@ function PortalApp() {
     // 2. Automatically rewrite shortcut /lectures to /coursework/lectures
     if (location.pathname === '/lectures' || location.pathname === '/main/lectures') {
       navigate('/coursework/lectures' + location.search, { replace: true });
+      return;
+    }
+
+    if (location.pathname.includes('/verify-transcript/')) {
       return;
     }
 
@@ -4707,11 +4732,11 @@ int main() {
     if ((targetView === 'onlinetest' || targetView === 'onlinetest_setup') && !allowedTestAccess) return false;
     
     if (user.role === 'admin') {
-      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_courses', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_results', 'admin_kata'].includes(targetView);
+      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_courses', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_results', 'admin_transcripts', 'admin_backlogs', 'admin_kata'].includes(targetView);
     }
     
     if (isStudentRole(user.role)) {
-      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'results', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
+      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'results', 'transcripts', 'backlogs', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
     }
     
     return false;
@@ -4743,6 +4768,12 @@ int main() {
       </button>
     </div>
   );
+
+  if (location.pathname.includes('/verify-transcript/')) {
+    const segs = location.pathname.split('/verify-transcript/');
+    const refId = decodeURIComponent((segs[1] || '').split('/')[0] || '');
+    return <TranscriptVerifyView transcriptRefId={refId} onBackToLogin={() => navigate('/login')} />;
+  }
 
   return (
     <div>
@@ -5055,6 +5086,20 @@ int main() {
                   studentProfile={studentProfile}
                   user={user}
                   onRaiseDiscrepancyTicket={openDiscrepancyTicket}
+                />
+              )}
+
+              {view === 'transcripts' && (
+                <StudentTranscriptsView
+                  studentProfile={studentProfile}
+                  user={user}
+                  onRaiseDiscrepancyTicket={openDiscrepancyTicket}
+                />
+              )}
+
+              {view === 'backlogs' && (
+                <StudentBacklogsView
+                  user={user}
                 />
               )}
 
@@ -5471,6 +5516,14 @@ int main() {
                 <AdminResults
                   setView={setView}
                 />
+              )}
+
+              {view === 'admin_transcripts' && (
+                <AdminTranscripts />
+              )}
+
+              {view === 'admin_backlogs' && (
+                <AdminBacklogsReEse />
               )}
 
               {view === 'admin_objections' && (

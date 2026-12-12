@@ -222,6 +222,8 @@ router.post('/admin/counterfoil/action/:id', requireAdmin, async (req, res) => {
             const cCode = submission.courseCode;
             const sId = submission.studentId;
             const examType = submission.examType;
+            const dynamicCourse = await getCourseByCode(cCode);
+            const courseDef = dynamicCourse || DEFAULT_ACADEMIC_COURSES.find(c => c.code === cCode) || { type: cCode.endsWith('L') ? 'lab' : 'theory' };
 
             if (dbState.useMongo) {
                 const ledger = await AcademicMarksLedgerModel.findOne({ courseCode: cCode });
@@ -236,8 +238,6 @@ router.post('/admin/counterfoil/action/:id', requireAdmin, async (req, res) => {
                                 m.eseWritten = Number(submission.totalObtained || 0);
                                 m.eseWrittenStatus = status;
                             }
-                            const dynamicCourse = await getCourseByCode(cCode);
-                            const courseDef = dynamicCourse || DEFAULT_ACADEMIC_COURSES.find(c => c.code === cCode) || { type: cCode.endsWith('L') ? 'lab' : 'theory' };
                             const recalculated = calculateMarksLedgerEntry(m, courseDef);
                             Object.assign(m, recalculated);
                             updated = true;
@@ -250,8 +250,6 @@ router.post('/admin/counterfoil/action/:id', requireAdmin, async (req, res) => {
                 db.academicMarksLedgers = db.academicMarksLedgers || [];
                 const ledgerIdx = db.academicMarksLedgers.findIndex(l => l.courseCode === cCode);
                 if (ledgerIdx !== -1 && Array.isArray(db.academicMarksLedgers[ledgerIdx].studentMarks)) {
-                    const dynamicCourse = await getCourseByCode(cCode);
-                    const courseDef = dynamicCourse || DEFAULT_ACADEMIC_COURSES.find(c => c.code === cCode) || { type: cCode.endsWith('L') ? 'lab' : 'theory' };
                     db.academicMarksLedgers[ledgerIdx].studentMarks.forEach(m => {
                         if (String(m.studentId).toUpperCase().trim() === String(sId).toUpperCase().trim()) {
                             if (examType === 'midsem') {

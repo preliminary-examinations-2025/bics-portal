@@ -666,6 +666,7 @@ router.post('/link-test/:courseCode', async (req, res) => {
         }
 
         let ledger = null;
+        let jsonDb = null;
         if (dbState.useMongo) {
             ledger = await AcademicMarksLedgerModel.findOne({ courseCode });
             if (!ledger) {
@@ -682,9 +683,9 @@ router.post('/link-test/:courseCode', async (req, res) => {
             if (normTarget === 'mstOnline') ledger.linkedMstOnlineTestId = testId || '';
             if (normTarget === 'eseOnline') ledger.linkedEseOnlineTestId = testId || '';
         } else {
-            const db = getJSONData();
-            db.academicMarksLedgers = db.academicMarksLedgers || [];
-            let idx = db.academicMarksLedgers.findIndex(l => l.courseCode === courseCode);
+            jsonDb = getJSONData();
+            jsonDb.academicMarksLedgers = jsonDb.academicMarksLedgers || [];
+            let idx = jsonDb.academicMarksLedgers.findIndex(l => l.courseCode === courseCode);
             if (idx === -1) {
                 ledger = {
                     courseCode: courseDef.code,
@@ -695,13 +696,13 @@ router.post('/link-test/:courseCode', async (req, res) => {
                 };
                 if (normTarget === 'mstOnline') ledger.linkedMstOnlineTestId = testId || '';
                 if (normTarget === 'eseOnline') ledger.linkedEseOnlineTestId = testId || '';
-                db.academicMarksLedgers.push(ledger);
+                jsonDb.academicMarksLedgers.push(ledger);
             } else {
-                if (!db.academicMarksLedgers[idx].linkedOnlineTestIds) db.academicMarksLedgers[idx].linkedOnlineTestIds = {};
-                db.academicMarksLedgers[idx].linkedOnlineTestIds[normTarget] = testId || '';
-                if (normTarget === 'mstOnline') db.academicMarksLedgers[idx].linkedMstOnlineTestId = testId || '';
-                if (normTarget === 'eseOnline') db.academicMarksLedgers[idx].linkedEseOnlineTestId = testId || '';
-                ledger = db.academicMarksLedgers[idx];
+                if (!jsonDb.academicMarksLedgers[idx].linkedOnlineTestIds) jsonDb.academicMarksLedgers[idx].linkedOnlineTestIds = {};
+                jsonDb.academicMarksLedgers[idx].linkedOnlineTestIds[normTarget] = testId || '';
+                if (normTarget === 'mstOnline') jsonDb.academicMarksLedgers[idx].linkedMstOnlineTestId = testId || '';
+                if (normTarget === 'eseOnline') jsonDb.academicMarksLedgers[idx].linkedEseOnlineTestId = testId || '';
+                ledger = jsonDb.academicMarksLedgers[idx];
             }
         }
 
@@ -725,8 +726,11 @@ router.post('/link-test/:courseCode', async (req, res) => {
                     } else if (normTarget === 'labQuiz1') {
                         if (!m.labQuizzes) m.labQuizzes = {};
                         m.labQuizzes.quiz1 = scaled;
-                    if (normTarget === 'mstOnline') m.mstOnline = scaled;
-                    else if (normTarget === 'eseOnline') m.eseOnline = scaled;
+                    } else if (normTarget === 'mstOnline') {
+                        m.mstOnline = scaled;
+                    } else if (normTarget === 'eseOnline') {
+                        m.eseOnline = scaled;
+                    }
                 }
                 return calculateMarksLedgerEntry(m, courseDef);
             });
@@ -734,9 +738,8 @@ router.post('/link-test/:courseCode', async (req, res) => {
 
         if (dbState.useMongo) {
             await ledger.save();
-        } else {
-            const db = getJSONData();
-            saveJSONData(db);
+        } else if (jsonDb) {
+            saveJSONData(jsonDb);
         }
 
         await logSystemAction('admin', 'TEST_LINKED', `Linked online test ${testId} to ${compMeta.label} (${compMeta.maxMarks}m) for course ${courseCode}`, 'info');

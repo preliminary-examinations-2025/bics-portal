@@ -44,6 +44,15 @@ const ConfigSchema = new mongoose.Schema({
     resultsCountdownVisible: { type: Boolean, default: true },
     resultsStatus: { type: String, default: 'draft' },
     resultsAcademicTerm: { type: String, default: 'Semester I' },
+    transcriptsPortalActive: { type: Boolean, default: false },
+    transcriptReleasedSemesters: { type: [String], default: [] },
+    transcriptIssueMode: { type: String, default: 'provisional' }, // 'provisional' | 'official'
+    transcriptShowReExamBadge: { type: Boolean, default: true },
+    reEsePortalActive: { type: Boolean, default: false },
+    reEseRegistrationOpen: { type: Boolean, default: false },
+    reEseRegistrationDeadline: { type: Date, default: null },
+    reEseScheduleNote: { type: String, default: '' },
+    reEseSchedule: { type: [mongoose.Schema.Types.Mixed], default: [] },
     timetable: [TimetableSubSchema],
     classTests: [ClassTestSubSchema],
     announcements: [AnnouncementSubSchema]

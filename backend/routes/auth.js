@@ -354,6 +354,15 @@ router.get('/config', async (req, res) => {
         configObj.resultsCountdownVisible = configObj.resultsCountdownVisible !== false;
         configObj.resultsStatus = configObj.resultsStatus || 'draft';
         configObj.resultsAcademicTerm = configObj.resultsAcademicTerm || 'Semester I';
+        configObj.transcriptsPortalActive = !!configObj.transcriptsPortalActive;
+        configObj.transcriptReleasedSemesters = Array.isArray(configObj.transcriptReleasedSemesters) ? configObj.transcriptReleasedSemesters : [];
+        configObj.transcriptIssueMode = configObj.transcriptIssueMode || 'provisional';
+        configObj.transcriptShowReExamBadge = configObj.transcriptShowReExamBadge !== false;
+        configObj.reEsePortalActive = !!configObj.reEsePortalActive;
+        configObj.reEseRegistrationOpen = !!configObj.reEseRegistrationOpen;
+        configObj.reEseRegistrationDeadline = configObj.reEseRegistrationDeadline || null;
+        configObj.reEseScheduleNote = configObj.reEseScheduleNote || '';
+        configObj.reEseSchedule = Array.isArray(configObj.reEseSchedule) ? configObj.reEseSchedule : [];
         configObj.timetable = normalizeTimetableRows(configObj.timetable || []);
         return res.json(configObj);
     } catch (e) {
@@ -364,7 +373,7 @@ router.get('/config', async (req, res) => {
 
 // Update System Configuration (Admin Only)
 router.post('/admin/config', async (req, res) => {
-    const { courseRegistrationActive, onlineExamActive, midSemFeedbackActive, endSemFeedbackActive, exitFormActive, hallTicketDownloadActive, counterfoilActive, timetable, timetableNotice, announcements, hallTicketUrl, examType, classTests, devModeActive, activeSemesterCode, resultsCountdownVisible } = req.body;
+    const { courseRegistrationActive, onlineExamActive, midSemFeedbackActive, endSemFeedbackActive, exitFormActive, hallTicketDownloadActive, counterfoilActive, timetable, timetableNotice, announcements, hallTicketUrl, examType, classTests, devModeActive, activeSemesterCode, resultsCountdownVisible, transcriptsPortalActive, transcriptReleasedSemesters, transcriptIssueMode, transcriptShowReExamBadge, reEsePortalActive, reEseRegistrationOpen, reEseRegistrationDeadline, reEseScheduleNote, reEseSchedule } = req.body;
     const normalizedTimetable = timetable !== undefined ? normalizeTimetableRows(timetable) : undefined;
 
     if (dbState.useMongo) {
@@ -386,6 +395,15 @@ router.post('/admin/config', async (req, res) => {
             if (devModeActive !== undefined) conf.devModeActive = devModeActive;
             if (activeSemesterCode !== undefined) conf.activeSemesterCode = activeSemesterCode;
             if (resultsCountdownVisible !== undefined) conf.resultsCountdownVisible = resultsCountdownVisible;
+            if (transcriptsPortalActive !== undefined) conf.transcriptsPortalActive = transcriptsPortalActive;
+            if (transcriptReleasedSemesters !== undefined) { conf.transcriptReleasedSemesters = transcriptReleasedSemesters; conf.markModified('transcriptReleasedSemesters'); }
+            if (transcriptIssueMode !== undefined) conf.transcriptIssueMode = transcriptIssueMode;
+            if (transcriptShowReExamBadge !== undefined) conf.transcriptShowReExamBadge = transcriptShowReExamBadge;
+            if (reEsePortalActive !== undefined) conf.reEsePortalActive = reEsePortalActive;
+            if (reEseRegistrationOpen !== undefined) conf.reEseRegistrationOpen = reEseRegistrationOpen;
+            if (reEseRegistrationDeadline !== undefined) conf.reEseRegistrationDeadline = reEseRegistrationDeadline;
+            if (reEseScheduleNote !== undefined) conf.reEseScheduleNote = reEseScheduleNote;
+            if (reEseSchedule !== undefined) { conf.reEseSchedule = reEseSchedule; conf.markModified('reEseSchedule'); }
             
             if (normalizedTimetable !== undefined) {
                 conf.timetable = normalizedTimetable;
@@ -425,6 +443,15 @@ router.post('/admin/config', async (req, res) => {
         if (devModeActive !== undefined) db.config.devModeActive = devModeActive;
         if (activeSemesterCode !== undefined) db.config.activeSemesterCode = activeSemesterCode;
         if (resultsCountdownVisible !== undefined) db.config.resultsCountdownVisible = resultsCountdownVisible;
+        if (transcriptsPortalActive !== undefined) db.config.transcriptsPortalActive = transcriptsPortalActive;
+        if (transcriptReleasedSemesters !== undefined) db.config.transcriptReleasedSemesters = transcriptReleasedSemesters;
+        if (transcriptIssueMode !== undefined) db.config.transcriptIssueMode = transcriptIssueMode;
+        if (transcriptShowReExamBadge !== undefined) db.config.transcriptShowReExamBadge = transcriptShowReExamBadge;
+        if (reEsePortalActive !== undefined) db.config.reEsePortalActive = reEsePortalActive;
+        if (reEseRegistrationOpen !== undefined) db.config.reEseRegistrationOpen = reEseRegistrationOpen;
+        if (reEseRegistrationDeadline !== undefined) db.config.reEseRegistrationDeadline = reEseRegistrationDeadline;
+        if (reEseScheduleNote !== undefined) db.config.reEseScheduleNote = reEseScheduleNote;
+        if (reEseSchedule !== undefined) db.config.reEseSchedule = reEseSchedule;
         db.config.timetable = normalizeTimetableRows(db.config.timetable || []);
         saveJSONData(db);
         return res.json({ success: true, config: db.config });

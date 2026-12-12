@@ -874,6 +874,74 @@ function calculateMarksLedgerEntry(m, typeOrCourseDef) {
     };
 }
 
+/**
+ * Evaluates a Re-ESE attempt with frozen internal TA + MST marks and a newly scored ESE (/100).
+ * Uses regular grading scale (ceil(score / 10)), all-boundary .50 grace rounding,
+ * and checks 40% minimum criterion on the new ESE component (flagging pending_review if overall >= 60 but new ESE < 40%).
+ */
+function calculateReEseCourseOutcome(frozenTa = 0, frozenMst = 0, newEseRaw = 0, courseDef = {}, opts = {}) {
+    const taMaxWeight = Number(courseDef.taMaxWeight ?? 20);
+    const mstMaxWeight = Number(courseDef.mstMaxWeight ?? 30);
+    const eseMaxWeight = Number(courseDef.eseMaxWeight ?? 50);
+    const passingScore = Number(courseDef.passingScore ?? 60);
+    const componentMinPercent = Number(courseDef.componentMinPercent ?? 40);
+
+    const taVal = truncateToTwoDigits(Math.min(taMaxWeight, Math.max(0, Number(frozenTa || 0))));
+    const mstVal = truncateToTwoDigits(Math.min(mstMaxWeight, Math.max(0, Number(frozenMst || 0))));
+    const eseRaw = Math.min(100, Math.max(0, Number(newEseRaw || 0)));
+    const newScaledEse = truncateToTwoDigits((eseRaw / 100) * eseMaxWeight);
+
+    const rawFinalScore = roundUpToTwoDecimals(taVal + mstVal + newScaledEse);
+    const finalScore = applyBoundaryRounding(rawFinalScore);
+    let { grade, gradePoint, status } = getGradeFromScore(finalScore, passingScore);
+
+    // 40% minimum criterion on new Re-ESE component
+    const minRatio = componentMinPercent / 100;
+    const minEseReq = truncateToTwoDigits(eseMaxWeight * minRatio);
+    const componentShortfalls = [];
+    if (newScaledEse < minEseReq) {
+        componentShortfalls.push(`Re-ESE (${newScaledEse.toFixed(2)} / ${minEseReq.toFixed(2)} min)`);
+    }
+    const componentMinPassed = componentShortfalls.length === 0;
+    let componentReviewStatus = 'not_required';
+
+    if (finalScore >= passingScore && !componentMinPassed) {
+        if (opts.componentReviewStatus === 'condoned_pass') {
+            componentReviewStatus = 'condoned_pass';
+        } else if (opts.componentReviewStatus === 'failed_enforced') {
+            componentReviewStatus = 'failed_enforced';
+            grade = 'FF';
+            gradePoint = 0;
+            status = 'FAIL';
+        } else {
+            componentReviewStatus = 'pending_review';
+        }
+    }
+
+    // Calculate minimum raw ESE (/100) needed to reach passing threshold (accounting for 59.50 boundary grace)
+    const graceThreshold = passingScore - 0.50;
+    const scaledNeededForTotal = Math.max(0, graceThreshold - (taVal + mstVal));
+    const minScaledNeeded = Math.max(scaledNeededForTotal, minEseReq);
+    const minRawEseNeeded = eseMaxWeight > 0 ? roundUpToTwoDecimals((minScaledNeeded / eseMaxWeight) * 100) : 100;
+
+    return {
+        frozenTa: taVal,
+        frozenMst: mstVal,
+        newEseRaw: roundUpToTwoDecimals(eseRaw),
+        newScaledEse,
+        rawFinalScore,
+        finalScore,
+        grade,
+        gradePoint,
+        status,
+        componentMinPassed,
+        componentShortfalls,
+        componentReviewStatus,
+        failResolutionType: status === 'FAIL' ? 'REPEAT_COURSE' : 'NONE',
+        minRawEseNeeded: Math.min(100, minRawEseNeeded)
+    };
+}
+
 module.exports = {
     calculateMccQuestionScore,
     calculateSubmissionScore,
@@ -888,5 +956,6 @@ module.exports = {
     applyBoundaryRounding,
     getGradeFromScore,
     calculateSemesterAndCumulativeGpa,
-    calculateMarksLedgerEntry
+    calculateMarksLedgerEntry,
+    calculateReEseCourseOutcome
 };

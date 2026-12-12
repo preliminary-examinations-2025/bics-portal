@@ -102,6 +102,12 @@ export default function NavigationLayout() {
                   <NavLink to="/admin/results" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
                     <Award size={16} /> Results Control
                   </NavLink>
+                  <NavLink to="/admin/transcripts" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
+                    <Scroll size={16} /> Transcripts Vault
+                  </NavLink>
+                  <NavLink to="/admin/backlogs" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
+                    <RotateCcw size={16} /> Backlogs &amp; Re-ESE
+                  </NavLink>
                   <NavLink to="/admin/logs" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
                     <Activity size={16} /> System Logs
                   </NavLink>
@@ -231,24 +237,20 @@ export default function NavigationLayout() {
                       >
                         <Award size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Grades &amp; Results
                       </NavLink>
-                      <button 
-                        type="button"
-                        className="dropdown-item" 
-                        disabled 
-                        title="Coming soon"
-                        style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                      <NavLink
+                        to="/student/transcripts"
+                        className={({ isActive }) => `dropdown-item ${isActive ? 'active' : ''}`}
+                        onClick={closeMobileSidebar}
                       >
                         <Scroll size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Transcripts
-                      </button>
-                      <button 
-                        type="button"
-                        className="dropdown-item" 
-                        disabled 
-                        title="Coming soon"
-                        style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                      </NavLink>
+                      <NavLink
+                        to="/student/backlogs"
+                        className={({ isActive }) => `dropdown-item ${isActive ? 'active' : ''}`}
+                        onClick={closeMobileSidebar}
                       >
-                        <RotateCcw size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Revaluation
-                      </button>
+                        <RotateCcw size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Backlogs
+                      </NavLink>
                     </div>
                   )}
 

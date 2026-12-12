@@ -32,7 +32,8 @@ const initialArchiveDB = {
     courses: [],
     studentTranscripts: [],
     repeatAssignments: [],
-    resultBatches: []
+    resultBatches: [],
+    reEseRegistrations: []
 };
 
 const initialDB = {
@@ -262,7 +263,17 @@ const saveJSONData = (data) => {
 const getArchiveJSONData = () => {
     try {
         if (fs.existsSync(ARCHIVE_DB_FILE)) {
-            return JSON.parse(fs.readFileSync(ARCHIVE_DB_FILE, 'utf8'));
+            const parsed = JSON.parse(fs.readFileSync(ARCHIVE_DB_FILE, 'utf8'));
+            return {
+                ...JSON.parse(JSON.stringify(initialArchiveDB)),
+                ...parsed,
+                semesters: Array.isArray(parsed?.semesters) ? parsed.semesters : [],
+                courses: Array.isArray(parsed?.courses) ? parsed.courses : [],
+                studentTranscripts: Array.isArray(parsed?.studentTranscripts) ? parsed.studentTranscripts : [],
+                repeatAssignments: Array.isArray(parsed?.repeatAssignments) ? parsed.repeatAssignments : [],
+                resultBatches: Array.isArray(parsed?.resultBatches) ? parsed.resultBatches : [],
+                reEseRegistrations: Array.isArray(parsed?.reEseRegistrations) ? parsed.reEseRegistrations : []
+            };
         }
     } catch (e) {
         console.error("Failed to read archive JSON data:", e);
