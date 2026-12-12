@@ -28,6 +28,7 @@ const {
     listCourses,
     listSemesters,
     resolvePermanentStudentKey,
+    listTranscriptsArchive,
     getTranscriptByKey,
     upsertTranscriptRecord,
     listRepeatAssignments,

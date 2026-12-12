@@ -176,6 +176,7 @@ async function runTests() {
         const getMyTranscript = getRouteHandler(transcriptsRouter, 'get', '/my');
         const getMyTranscriptPdf = getRouteHandler(transcriptsRouter, 'get', '/my/pdf');
         const verifyTranscript = getRouteHandler(transcriptsRouter, 'get', '/verify/:transcriptRefId');
+        const getTranscriptOverview = getRouteHandler(transcriptsRouter, 'get', '/overview');
         const setTranscriptSettings = getRouteHandler(transcriptsRouter, 'post', '/settings');
         const setTranscriptHold = getRouteHandler(transcriptsRouter, 'post', '/hold');
 
@@ -184,6 +185,12 @@ async function runTests() {
         await getMyTranscript({ user: candUser, query: {} }, resTrLocked);
         assert.strictEqual(resTrLocked.body.available, false);
         assert.strictEqual(resTrLocked.body.state, 'not_released');
+
+        // Admin Transcript Vault Overview check
+        const resTrOverview = makeRes();
+        await getTranscriptOverview({ user: adminUser, query: {} }, resTrOverview);
+        assert.strictEqual(resTrOverview.statusCode, 200);
+        assert.strictEqual(resTrOverview.body.success, true);
 
         // Release Transcripts by Admin toggle
         await setTranscriptSettings({ user: adminUser, body: { transcriptsPortalActive: true, transcriptIssueMode: 'official' } }, makeRes());
@@ -227,6 +234,7 @@ async function runTests() {
         const getEligibility = getRouteHandler(reEseRouter, 'get', '/eligibility');
         const postRegister = getRouteHandler(reEseRouter, 'post', '/register');
         const getAdmitPdf = getRouteHandler(reEseRouter, 'get', '/admit-card/pdf');
+        const getReEseOverview = getRouteHandler(reEseRouter, 'get', '/overview');
         const postReEseSettings = getRouteHandler(reEseRouter, 'post', '/settings');
         const postEnterMarks = getRouteHandler(reEseRouter, 'post', '/enter-marks');
         const postFinalizeSync = getRouteHandler(reEseRouter, 'post', '/finalize-and-sync');
@@ -241,6 +249,13 @@ async function runTests() {
                 reEseRegistrationDeadline: new Date(Date.now() + 3600000).toISOString()
             }
         }, makeRes());
+
+        // Admin Re-ESE Overview check (caught listTranscriptsArchive ReferenceError regression guard!)
+        const resReEseOverview = makeRes();
+        await getReEseOverview({ user: adminUser, query: { semesterCode: 'SEM-1' } }, resReEseOverview);
+        assert.strictEqual(resReEseOverview.statusCode, 200);
+        assert.strictEqual(resReEseOverview.body.success, true);
+        assert.ok(Array.isArray(resReEseOverview.body.eligibleObligations));
 
         const resElig = makeRes();
         await getEligibility({ user: candUser, query: {} }, resElig);

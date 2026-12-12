@@ -229,6 +229,8 @@ async function runTests() {
         const resultsRouter = require('../routes/results');
         const catalogRouter = require('../routes/academicCatalog');
 
+        const getStatusHandler = getRouteHandler(resultsRouter, 'get', '/status');
+        const getReadinessHandler = getRouteHandler(resultsRouter, 'get', '/readiness-audit');
         const resolveComponentHandler = getRouteHandler(resultsRouter, 'post', '/resolve-component-review');
         const approveSnapshotHandler = getRouteHandler(resultsRouter, 'post', '/approve-and-snapshot');
         const scheduleTimerHandler = getRouteHandler(resultsRouter, 'post', '/schedule-timer');
@@ -238,6 +240,10 @@ async function runTests() {
         const myResultHandler = getRouteHandler(resultsRouter, 'get', '/my');
         const verifyResultHandler = getRouteHandler(resultsRouter, 'get', '/verify/:resultRefId');
 
+        const getSemestersHandler = getRouteHandler(catalogRouter, 'get', '/semesters');
+        const getCatalogHandler = getRouteHandler(catalogRouter, 'get', '/catalog');
+        const getRepeatObligHandler = getRouteHandler(catalogRouter, 'get', '/repeat-obligations');
+        const getArchiveLinksHandler = getRouteHandler(catalogRouter, 'get', '/archive-links');
         const createSemHandler = getRouteHandler(catalogRouter, 'post', '/semesters');
         const activateSemHandler = getRouteHandler(catalogRouter, 'post', '/semesters/activate/:semesterCode');
         const upsertCourseHandler = getRouteHandler(catalogRouter, 'post', '/');
@@ -318,6 +324,21 @@ async function runTests() {
         const resSnapOk = makeRes();
         await approveSnapshotHandler({ user: adminReqUser, body: { semesterCode: 'SEM-1', approvalNotes: 'Verified all sheets' } }, resSnapOk);
         assert.strictEqual(resSnapOk.statusCode, 200, `Snapshot should pass once verified; got ${JSON.stringify(resSnapOk.body)}`);
+
+        // Verify all Admin Results & Catalog read endpoints work cleanly without missing imports
+        for (const [fn, reqObj] of [
+            [getStatusHandler, { user: adminReqUser, query: { semesterCode: 'SEM-1' } }],
+            [getReadinessHandler, { user: adminReqUser, query: { semesterCode: 'SEM-1' } }],
+            [getSemestersHandler, { query: {} }],
+            [getCatalogHandler, { query: { semesterCode: 'SEM-1' } }],
+            [getRepeatObligHandler, { user: adminReqUser, query: {} }],
+            [getArchiveLinksHandler, { user: adminReqUser, query: {} }]
+        ]) {
+            const r = makeRes();
+            await fn(reqObj, r);
+            assert.strictEqual(r.statusCode, 200, `Expected 200 on read handler`);
+            assert.strictEqual(r.body.success, true);
+        }
 
         // 4C. Schedule timer in the future -> student sees scheduled countdown, zero marks leaked!
         const resSchedule = makeRes();
