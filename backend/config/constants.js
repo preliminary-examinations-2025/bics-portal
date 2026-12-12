@@ -1,12 +1,12 @@
 const mongoose = require('mongoose');
 
 const DEFAULT_ACADEMIC_COURSES = [
-    { code: "R526CS01T", name: "Introduction to Computer Science", type: "theory" },
-    { code: "R526CS02T", name: "Programming Fundamentals with C++", type: "theory" },
-    { code: "R526CS03T", name: "Basics of Web Development", type: "theory" },
-    { code: "R526CS04T", name: "Mathematical Thinking", type: "theory" },
-    { code: "R526CS02L", name: "Programming Fundamentals with C++ Lab", type: "lab" },
-    { code: "R526CS03L", name: "Basics of Web Development Lab", type: "lab" }
+    { code: "R526CS01T", name: "Introduction to Computer Science", type: "theory", credits: 4, semesterCode: "SEM-1", taMaxWeight: 20, mstMaxWeight: 30, eseMaxWeight: 50, passingScore: 60, componentMinPercent: 40, examMode: "Written Counterfoil (WF)", kataTrack: "none", order: 1 },
+    { code: "R526CS02T", name: "Programming Fundamentals with C++", type: "theory", credits: 4, semesterCode: "SEM-1", taMaxWeight: 20, mstMaxWeight: 30, eseMaxWeight: 50, passingScore: 60, componentMinPercent: 40, examMode: "Written Counterfoil (WF)", kataTrack: "none", order: 2 },
+    { code: "R526CS03T", name: "Basics of Web Development", type: "theory", credits: 4, semesterCode: "SEM-1", taMaxWeight: 20, mstMaxWeight: 30, eseMaxWeight: 50, passingScore: 60, componentMinPercent: 40, examMode: "Written Counterfoil (WF)", kataTrack: "none", order: 3 },
+    { code: "R526CS04T", name: "Mathematical Thinking", type: "theory", credits: 4, semesterCode: "SEM-1", taMaxWeight: 20, mstMaxWeight: 30, eseMaxWeight: 50, passingScore: 60, componentMinPercent: 40, examMode: "Written Counterfoil (WF)", kataTrack: "none", order: 4 },
+    { code: "R526CS02L", name: "Programming Fundamentals with C++ Lab", type: "lab", credits: 2, semesterCode: "SEM-1", taMaxWeight: 40, mstMaxWeight: 20, eseMaxWeight: 40, passingScore: 60, componentMinPercent: 40, examMode: "Online Testing Terminal (OT)", kataTrack: "shin", order: 5 },
+    { code: "R526CS03L", name: "Basics of Web Development Lab", type: "lab", credits: 2, semesterCode: "SEM-1", taMaxWeight: 40, mstMaxWeight: 20, eseMaxWeight: 40, passingScore: 60, componentMinPercent: 40, examMode: "Online Testing Terminal (OT)", kataTrack: "forma", order: 6 }
 ];
 
 const SECRET_KEY = process.env.SECRET_KEY || 'bics_portal_secure_secret_key_2026';

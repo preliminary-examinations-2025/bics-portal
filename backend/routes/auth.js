@@ -349,6 +349,11 @@ router.get('/config', async (req, res) => {
             }
         }
         configObj.devModeActive = !!configObj.devModeActive;
+        configObj.activeSemesterCode = configObj.activeSemesterCode || 'SEM-1';
+        configObj.resultsPortalActive = !!configObj.resultsPortalActive;
+        configObj.resultsCountdownVisible = configObj.resultsCountdownVisible !== false;
+        configObj.resultsStatus = configObj.resultsStatus || 'draft';
+        configObj.resultsAcademicTerm = configObj.resultsAcademicTerm || 'Semester I';
         configObj.timetable = normalizeTimetableRows(configObj.timetable || []);
         return res.json(configObj);
     } catch (e) {
@@ -359,7 +364,7 @@ router.get('/config', async (req, res) => {
 
 // Update System Configuration (Admin Only)
 router.post('/admin/config', async (req, res) => {
-    const { courseRegistrationActive, onlineExamActive, midSemFeedbackActive, endSemFeedbackActive, exitFormActive, hallTicketDownloadActive, counterfoilActive, timetable, timetableNotice, announcements, hallTicketUrl, examType, classTests, devModeActive } = req.body;
+    const { courseRegistrationActive, onlineExamActive, midSemFeedbackActive, endSemFeedbackActive, exitFormActive, hallTicketDownloadActive, counterfoilActive, timetable, timetableNotice, announcements, hallTicketUrl, examType, classTests, devModeActive, activeSemesterCode, resultsCountdownVisible } = req.body;
     const normalizedTimetable = timetable !== undefined ? normalizeTimetableRows(timetable) : undefined;
 
     if (dbState.useMongo) {
@@ -379,6 +384,8 @@ router.post('/admin/config', async (req, res) => {
             if (hallTicketUrl !== undefined) conf.hallTicketUrl = hallTicketUrl;
             if (examType !== undefined) conf.examType = examType;
             if (devModeActive !== undefined) conf.devModeActive = devModeActive;
+            if (activeSemesterCode !== undefined) conf.activeSemesterCode = activeSemesterCode;
+            if (resultsCountdownVisible !== undefined) conf.resultsCountdownVisible = resultsCountdownVisible;
             
             if (normalizedTimetable !== undefined) {
                 conf.timetable = normalizedTimetable;
@@ -416,6 +423,8 @@ router.post('/admin/config', async (req, res) => {
         if (examType !== undefined) db.config.examType = examType;
         if (classTests !== undefined) db.config.classTests = classTests;
         if (devModeActive !== undefined) db.config.devModeActive = devModeActive;
+        if (activeSemesterCode !== undefined) db.config.activeSemesterCode = activeSemesterCode;
+        if (resultsCountdownVisible !== undefined) db.config.resultsCountdownVisible = resultsCountdownVisible;
         db.config.timetable = normalizeTimetableRows(db.config.timetable || []);
         saveJSONData(db);
         return res.json({ success: true, config: db.config });

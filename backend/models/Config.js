@@ -38,6 +38,12 @@ const ConfigSchema = new mongoose.Schema({
     timetableNotice: { type: String, default: 'Mid semester test for BICS 2026 will be held in mid-August' },
     examType: { type: String, default: 'midsem' }, // 'midsem' or 'endsem'
     devModeActive: { type: Boolean, default: false }, // Development mode: skips 1-min prep wait & disables 3-strike proctoring auto-submit
+    activeSemesterCode: { type: String, default: 'SEM-1' },
+    resultsPortalActive: { type: Boolean, default: false },
+    resultsReleaseAt: { type: Date, default: null },
+    resultsCountdownVisible: { type: Boolean, default: true },
+    resultsStatus: { type: String, default: 'draft' },
+    resultsAcademicTerm: { type: String, default: 'Semester I' },
     timetable: [TimetableSubSchema],
     classTests: [ClassTestSubSchema],
     announcements: [AnnouncementSubSchema]

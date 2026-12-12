@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const CandidateSchema = new mongoose.Schema({
     studentId: { type: String, unique: true },
+    archiveStudentKey: { type: String, default: '' }, // Canonical permanent key linking across semester DB switches (/test -> /sem2) and username changes
+    semesterCode: { type: String, default: 'SEM-1' },
     name: String,
     username: { type: String, unique: true },
     password: { type: String },

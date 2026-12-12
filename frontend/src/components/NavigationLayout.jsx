@@ -96,6 +96,12 @@ export default function NavigationLayout() {
                   <NavLink to="/admin/coursework" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
                     <BookOpen size={16} /> Coursework
                   </NavLink>
+                  <NavLink to="/admin/courses" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
+                    <Layers size={16} /> Courses &amp; Semesters
+                  </NavLink>
+                  <NavLink to="/admin/results" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
+                    <Award size={16} /> Results Control
+                  </NavLink>
                   <NavLink to="/admin/logs" className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={closeMobileSidebar}>
                     <Activity size={16} /> System Logs
                   </NavLink>
@@ -218,15 +224,13 @@ export default function NavigationLayout() {
                   </button>
                   {dropdowns.academic && (
                     <div className="dropdown-container">
-                      <button 
-                        type="button"
-                        className="dropdown-item" 
-                        disabled 
-                        title="Coming soon"
-                        style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                      <NavLink
+                        to="/student/results"
+                        className={({ isActive }) => `dropdown-item ${isActive ? 'active' : ''}`}
+                        onClick={closeMobileSidebar}
                       >
-                        <Award size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Grades
-                      </button>
+                        <Award size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Grades &amp; Results
+                      </NavLink>
                       <button 
                         type="button"
                         className="dropdown-item" 

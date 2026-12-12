@@ -82,8 +82,12 @@ export default function AdminTests({
   runAdminCodeVerification,
   markQuestionManuallyEdited,
   resetManualEditedFlags,
-  view
+  view,
+  academicCourses = []
 }) {
+  const availableCoursesList = (Array.isArray(academicCourses) && academicCourses.length > 0)
+    ? academicCourses.map(c => ({ code: c.code || c.courseCode, name: c.name || c.courseName, type: c.type || c.courseType || 'theory' }))
+    : DEFAULT_ACADEMIC_COURSES;
   const [isRefreshingSubmissions, setIsRefreshingSubmissions] = useState(false);
 
   const handleRefreshSubmissions = async (testId) => {
@@ -507,12 +511,12 @@ export default function AdminTests({
                               onChange={e => {
                                 const val = e.target.value;
                                 if (setNewExamCourseCode) setNewExamCourseCode(val);
-                                const matched = DEFAULT_ACADEMIC_COURSES.find(c => c.code === val);
+                                const matched = availableCoursesList.find(c => c.code === val);
                                 if (setNewExamCourse) setNewExamCourse(matched ? matched.name : '');
                               }}
                             >
                               <option value="">-- No Specific Course / General Test --</option>
-                              {DEFAULT_ACADEMIC_COURSES.map(c => (
+                              {availableCoursesList.map(c => (
                                 <option key={c.code} value={c.code}>
                                   {c.code} - {c.name} ({c.type.toUpperCase()})
                                 </option>

@@ -15,10 +15,42 @@ const {
     buildSubmissionMap, 
     findSubmissionForStudent, 
     findCounterfoilForStudent, 
-    calculateMarksLedgerEntry 
+    calculateMarksLedgerEntry,
+    calculateSemesterAndCumulativeGpa
 } = require('../utils/scoreCalculator');
 const { requireAdmin } = require('../middleware/auth');
 const { syncContestNormalizedMarks, syncCandidateNormalizedMarks } = require('../utils/taNormalizedMarks');
+const {
+    getActiveSemesterCode,
+    listCourses,
+    getCourseByCode,
+    listRepeatAssignments,
+    resolvePermanentStudentKey
+} = require('../services/academicArchiveService');
+
+async function resolveCourseDefinition(courseCode, semesterCode = null) {
+    const cleanCode = String(courseCode || '').trim().toUpperCase();
+    const dynamic = await getCourseByCode(cleanCode, semesterCode);
+    if (dynamic) return dynamic;
+    const legacy = DEFAULT_ACADEMIC_COURSES.find(c => c.code === cleanCode);
+    if (legacy) return legacy;
+    const isLab = cleanCode.endsWith('L');
+    return {
+        code: cleanCode,
+        courseCode: cleanCode,
+        name: cleanCode,
+        courseName: cleanCode,
+        type: isLab ? 'lab' : 'theory',
+        courseType: isLab ? 'lab' : 'theory',
+        credits: isLab ? 2 : 4,
+        semesterCode: semesterCode || 'SEM-1'
+    };
+}
+
+function getCourseTrackForDef(courseCode, courseDef = null) {
+    if (courseDef?.kataTrack && courseDef.kataTrack !== 'none') return courseDef.kataTrack;
+    return getCourseTrack(courseCode);
+}
 
 function truncateToTwoDigits(val) {
     if (val === undefined || val === null || isNaN(val)) return 0;
@@ -56,9 +88,12 @@ function getCourseTrack(courseCode) {
     return null;
 }
 
-// 1. Get Course List & Status
+// 1. Get Course List & Status (Dynamic Catalog by Semester)
 router.get('/courses', async (req, res) => {
     try {
+        const activeSemesterCode = String(req.query.semesterCode || (await getActiveSemesterCode())).trim().toUpperCase();
+        const dynamicCourses = await listCourses({ semesterCode: activeSemesterCode });
+
         let ledgers = [];
         if (dbState.useMongo) {
             ledgers = await AcademicMarksLedgerModel.find()
@@ -69,7 +104,7 @@ router.get('/courses', async (req, res) => {
             ledgers = db.academicMarksLedgers || [];
         }
 
-        const courses = DEFAULT_ACADEMIC_COURSES.map(c => {
+        const courses = dynamicCourses.map(c => {
             const l = ledgers.find(l => l.courseCode === c.code);
             const linkedIds = {
                 mstQuiz1: l?.linkedOnlineTestIds?.mstQuiz1 || '',
@@ -167,7 +202,8 @@ router.get('/available-tests', async (req, res) => {
 // 3. Get Course Marks Ledger (Auto-fetches Counterfoil Written Marks & Linked Online Test Scores)
 router.get('/ledger/:courseCode', async (req, res) => {
     const { courseCode } = req.params;
-    const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: courseCode.endsWith('L') ? 'lab' : 'theory' };
+    const semesterCode = req.query.semesterCode ? String(req.query.semesterCode).trim().toUpperCase() : await getActiveSemesterCode();
+    const courseDef = await resolveCourseDefinition(courseCode, semesterCode);
 
     try {
         let ledger = null;
@@ -177,7 +213,7 @@ router.get('/ledger/:courseCode', async (req, res) => {
         if (dbState.useMongo) {
             ledger = await AcademicMarksLedgerModel.findOne({ courseCode }).lean();
             candidates = await CandidateModel.find()
-                .select('studentId name rollNo username registrationData.studentId registrationData.fullName +taNormalizedContestMarks')
+                .select('studentId name rollNo username archiveStudentKey registrationData.studentId registrationData.fullName +taNormalizedContestMarks')
                 .lean();
             counterfoils = await CounterfoilSubmissionModel.find({ courseCode }).lean();
         } else {
@@ -187,6 +223,9 @@ router.get('/ledger/:courseCode', async (req, res) => {
             candidates = db.candidates || [];
             counterfoils = (db.counterfoilSubmissions || []).filter(s => s.courseCode === courseCode);
         }
+
+        const repeatAssignments = await listRepeatAssignments({ targetSemesterCode: semesterCode, courseCode });
+        const repeatKeySet = new Set(repeatAssignments.filter(r => r.status === 'assigned' || r.status === 'enrolled').map(r => String(r.permanentStudentKey).toUpperCase()));
 
         const existingMap = new Map();
         if (ledger && Array.isArray(ledger.studentMarks)) {
@@ -230,11 +269,14 @@ router.get('/ledger/:courseCode', async (req, res) => {
         const configuredContests = (ledger?.configuredKataContests && ledger.configuredKataContests.length > 0)
             ? ledger.configuredKataContests
             : getDefaultKataContests(courseDef.code);
-        const track = getCourseTrack(courseDef.code);
+        const track = getCourseTrackForDef(courseDef.code, courseDef);
 
         // Map candidates to studentMarks array
-        const studentMarks = candidates.map(cand => {
+        const studentMarks = [];
+        for (const cand of candidates) {
             const sId = String(cand.studentId || cand.registrationData?.studentId || cand._id);
+            const permKey = await resolvePermanentStudentKey(cand);
+            const isRepeatAttempt = repeatKeySet.has(permKey) || repeatKeySet.has(sId.toUpperCase());
             const sName = cand.name || cand.registrationData?.fullName || 'Candidate';
             const rollNo = cand.rollNo || cand.studentId || '';
 
@@ -377,16 +419,26 @@ router.get('/ledger/:courseCode', async (req, res) => {
                 taPracticalEval: Number(existing.taPracticalEval || 0),
                 taKata: Number(existing.taKata || 0),
                 taLabQuiz: Number(existing.taLabQuiz || 0),
-                taProject: Number(existing.taProject || 0)
+                taProject: Number(existing.taProject || 0),
+                componentReviewStatus: existing.componentReviewStatus || 'not_required',
+                componentReviewNote: existing.componentReviewNote || '',
+                componentReviewedBy: existing.componentReviewedBy || '',
+                componentReviewedAt: existing.componentReviewedAt || null,
+                isRepeatAttempt: Boolean(existing.isRepeatAttempt || isRepeatAttempt)
             };
 
-            return calculateMarksLedgerEntry(rawEntry, courseDef.type);
-        });
+            studentMarks.push(calculateMarksLedgerEntry(rawEntry, courseDef));
+        }
 
         const fullLedger = {
             courseCode: courseDef.code,
             courseName: courseDef.name,
             courseType: courseDef.type,
+            semesterCode: courseDef.semesterCode || semesterCode,
+            credits: courseDef.credits,
+            taMaxWeight: courseDef.taMaxWeight,
+            mstMaxWeight: courseDef.mstMaxWeight,
+            eseMaxWeight: courseDef.eseMaxWeight,
             linkedOnlineTestId: ledger?.linkedOnlineTestId || '',
             linkedMstOnlineTestId: ledger?.linkedMstOnlineTestId || '',
             linkedEseOnlineTestId: ledger?.linkedEseOnlineTestId || '',
@@ -417,10 +469,10 @@ router.post('/save/:courseCode', async (req, res) => {
         configuredKataContests 
     } = req.body;
 
-    const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: courseCode.endsWith('L') ? 'lab' : 'theory' };
+    const courseDef = await resolveCourseDefinition(courseCode);
 
     try {
-        const recalculated = (studentMarks || []).map(m => calculateMarksLedgerEntry(m, courseDef.type));
+        const recalculated = (studentMarks || []).map(m => calculateMarksLedgerEntry(m, courseDef));
 
         const clientIp = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown';
         const userAgent = req.headers['user-agent'] || 'unknown';
@@ -535,6 +587,9 @@ router.post('/save/:courseCode', async (req, res) => {
             severity: diff.length > 0 ? 'warning' : 'info'
         });
 
+        const { invalidatePendingBatchIfAny } = require('./results');
+        await invalidatePendingBatchIfAny(courseDef.semesterCode, `Ledger marks saved for ${courseCode}.`).catch(() => {});
+
         return res.json({ 
             success: true, 
             message: `Marks ledger for ${courseCode} saved successfully.`,
@@ -552,7 +607,7 @@ router.post('/link-test/:courseCode', async (req, res) => {
     const { testId, targetComponent, targetExam, syncOnlineScores = true } = req.body;
     const normTarget = normalizeTargetComponent(targetComponent || targetExam || 'mstOnline');
 
-    const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: courseCode.endsWith('L') ? 'lab' : 'theory' };
+    const courseDef = await resolveCourseDefinition(courseCode);
     const compMeta = ONLINE_TEST_COMPONENTS[normTarget];
 
     if (!compMeta) {
@@ -670,13 +725,10 @@ router.post('/link-test/:courseCode', async (req, res) => {
                     } else if (normTarget === 'labQuiz1') {
                         if (!m.labQuizzes) m.labQuizzes = {};
                         m.labQuizzes.quiz1 = scaled;
-                    } else if (normTarget === 'mstOnline') {
-                        m.mstOnline = scaled;
-                    } else if (normTarget === 'eseOnline') {
-                        m.eseOnline = scaled;
-                    }
+                    if (normTarget === 'mstOnline') m.mstOnline = scaled;
+                    else if (normTarget === 'eseOnline') m.eseOnline = scaled;
                 }
-                return calculateMarksLedgerEntry(m, courseDef.type);
+                return calculateMarksLedgerEntry(m, courseDef);
             });
         }
 
@@ -703,13 +755,13 @@ router.post('/link-test/:courseCode', async (req, res) => {
 // 5b. Sync Kata Contests for Lab Course (Option A: 6 selected contests)
 router.post('/sync-kata/:courseCode', requireAdmin, async (req, res) => {
     const { courseCode } = req.params;
-    const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: courseCode.endsWith('L') ? 'lab' : 'theory' };
+    const courseDef = await resolveCourseDefinition(courseCode);
 
     if (courseDef.type !== 'lab') {
-        return res.status(400).json({ error: "Kata sync only applies to lab courses (R526CS02L and R526CS03L)." });
+        return res.status(400).json({ error: "Kata sync only applies to lab courses." });
     }
 
-    const track = getCourseTrack(courseCode);
+    const track = getCourseTrackForDef(courseCode, courseDef);
     if (!track) {
         return res.status(400).json({ error: `No Kata track associated with course ${courseCode}.` });
     }
@@ -807,7 +859,7 @@ router.post('/sync-kata/:courseCode', requireAdmin, async (req, res) => {
             const top5Sum = sortedContestMarks.slice(0, 5).reduce((acc, val) => acc + val, 0);
             m.taKata = truncateToTwoDigits(Math.min(5.0, Math.max(0, top5Sum)));
 
-            return calculateMarksLedgerEntry(m, courseDef.type);
+            return calculateMarksLedgerEntry(m, courseDef);
         });
 
         ledger.studentMarks = updatedStudentMarks;
@@ -845,11 +897,11 @@ router.post('/config-kata-contests/:courseCode', requireAdmin, async (req, res) 
     }
 
     try {
+        const courseDef = await resolveCourseDefinition(courseCode);
         let ledger = null;
         if (dbState.useMongo) {
             ledger = await AcademicMarksLedgerModel.findOne({ courseCode });
             if (!ledger) {
-                const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: 'lab' };
                 ledger = new AcademicMarksLedgerModel({
                     courseCode: courseDef.code,
                     courseName: courseDef.name,
@@ -865,7 +917,6 @@ router.post('/config-kata-contests/:courseCode', requireAdmin, async (req, res) 
             db.academicMarksLedgers = db.academicMarksLedgers || [];
             let idx = db.academicMarksLedgers.findIndex(l => l.courseCode === courseCode);
             if (idx === -1) {
-                const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: 'lab' };
                 db.academicMarksLedgers.push({
                     courseCode: courseDef.code,
                     courseName: courseDef.name,
@@ -895,15 +946,17 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
     const { courseCode } = req.params;
 
     try {
+        const courseDef = await resolveCourseDefinition(courseCode);
         let isLocked = false;
         if (dbState.useMongo) {
             let ledger = await AcademicMarksLedgerModel.findOne({ courseCode });
             if (!ledger) {
-                const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: courseCode.endsWith('L') ? 'lab' : 'theory' };
                 ledger = new AcademicMarksLedgerModel({
                     courseCode: courseDef.code,
                     courseName: courseDef.name,
                     courseType: courseDef.type,
+                    semesterCode: courseDef.semesterCode || 'SEM-1',
+                    credits: courseDef.credits,
                     isLocked: true,
                     lockedAt: new Date(),
                     lockedBy: 'admin'
@@ -920,11 +973,12 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
             db.academicMarksLedgers = db.academicMarksLedgers || [];
             let idx = db.academicMarksLedgers.findIndex(l => l.courseCode === courseCode);
             if (idx === -1) {
-                const courseDef = DEFAULT_ACADEMIC_COURSES.find(c => c.code === courseCode) || { code: courseCode, name: courseCode, type: courseCode.endsWith('L') ? 'lab' : 'theory' };
                 db.academicMarksLedgers.push({
                     courseCode: courseDef.code,
                     courseName: courseDef.name,
                     courseType: courseDef.type,
+                    semesterCode: courseDef.semesterCode || 'SEM-1',
+                    credits: courseDef.credits,
                     isLocked: true,
                     lockedAt: new Date().toISOString(),
                     studentMarks: []
@@ -937,6 +991,11 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
             saveJSONData(db);
         }
 
+        if (!isLocked) {
+            const { invalidatePendingBatchIfAny } = require('./results');
+            await invalidatePendingBatchIfAny(courseDef.semesterCode, `Ledger unlocked for ${courseCode}.`).catch(() => {});
+        }
+
         await logSystemAction('admin', 'LEDGER_LOCK_TOGGLED', `Admin set lock status to ${isLocked} for course ${courseCode}`, 'info');
         return res.json({ success: true, isLocked, message: `Course ${courseCode} is now ${isLocked ? 'locked' : 'unlocked'}.` });
     } catch (e) {
@@ -945,18 +1004,21 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
     }
 });
 
-// 7. Get Master Transcripts Grid (All Students * All Courses)
+// 7. Get Master Transcripts Grid (All Students * Dynamic Semester Courses)
 router.get('/master-transcripts', async (req, res) => {
     try {
+        const activeSemesterCode = String(req.query.semesterCode || (await getActiveSemesterCode())).trim().toUpperCase();
+        const courseDefs = await listCourses({ semesterCode: activeSemesterCode });
+
         let candidates = [];
         let ledgers = [];
 
         if (dbState.useMongo) {
             candidates = await CandidateModel.find()
-                .select('studentId name rollNo registrationData.studentId registrationData.fullName')
+                .select('studentId name rollNo archiveStudentKey registrationData.studentId registrationData.fullName')
                 .lean();
             ledgers = await AcademicMarksLedgerModel.find()
-                .select('courseCode studentMarks.studentId studentMarks.finalScore studentMarks.grade studentMarks.gradePoint studentMarks.status')
+                .select('courseCode studentMarks')
                 .lean();
         } else {
             const db = getJSONData();
@@ -964,50 +1026,54 @@ router.get('/master-transcripts', async (req, res) => {
             ledgers = db.academicMarksLedgers || [];
         }
 
-        const courseDefs = DEFAULT_ACADEMIC_COURSES;
         const masterRows = candidates.map(cand => {
             const sId = String(cand.studentId || cand.registrationData?.studentId || cand._id);
             const sName = cand.name || cand.registrationData?.fullName || 'Candidate';
             const rollNo = cand.rollNo || cand.studentId || '';
 
             const courseScores = {};
-            let totalGradePoints = 0;
-            let countCourses = 0;
+            const semCourseRows = [];
 
             courseDefs.forEach(c => {
                 const ledger = ledgers.find(l => l.courseCode === c.code);
                 const sm = (ledger?.studentMarks || []).find(m => String(m.studentId) === sId);
                 if (sm) {
+                    const evalEntry = calculateMarksLedgerEntry(sm, c);
                     courseScores[c.code] = {
-                        finalScore: sm.finalScore,
-                        grade: sm.grade,
-                        gradePoint: sm.gradePoint,
-                        status: sm.status
+                        finalScore: evalEntry.finalScore,
+                        grade: evalEntry.grade,
+                        gradePoint: evalEntry.gradePoint,
+                        status: evalEntry.status,
+                        credits: c.credits,
+                        componentReviewStatus: evalEntry.componentReviewStatus,
+                        failResolutionType: evalEntry.failResolutionType
                     };
-                    totalGradePoints += Number(sm.gradePoint || 0);
-                    countCourses++;
+                    semCourseRows.push({ ...evalEntry, courseType: c.type, credits: c.credits });
                 } else {
                     courseScores[c.code] = {
                         finalScore: 0,
                         grade: 'FF',
                         gradePoint: 0,
-                        status: 'FAIL'
+                        status: 'FAIL',
+                        credits: c.credits
                     };
+                    semCourseRows.push({ status: 'FAIL', grade: 'FF', gradePoint: 0, courseType: c.type, credits: c.credits });
                 }
             });
 
-            const cgpa = countCourses > 0 ? Math.round((totalGradePoints / countCourses) * 100) / 100 : 0;
+            const gpa = calculateSemesterAndCumulativeGpa(semCourseRows, []);
 
             return {
                 studentId: sId,
                 studentName: sName,
                 rollNo,
                 courseScores,
-                cgpa
+                cgpa: gpa.sgpa
             };
         });
 
         return res.json({
+            semesterCode: activeSemesterCode,
             courses: courseDefs,
             transcripts: masterRows
         });

@@ -138,6 +138,7 @@ export default function SupportTicketView({
                 <option value="suggestion">Suggestion</option>
                 <option value="general_feedback">General Feedback</option>
                 <option value="complaint">Complaint</option>
+                <option value="Result / Grade Discrepancy">Result / Grade Discrepancy</option>
                 <option value="enquiry">General Enquiry</option>
                 <option value="technical_problem">Technical Problem (Open Ticket)</option>
               </select>

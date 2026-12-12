@@ -24,6 +24,7 @@ const { ServerHealthLogModel, ServerHealthLogSchema } = require('./ServerHealthL
 const { ServerOutageIncidentModel, ServerOutageIncidentSchema } = require('./ServerOutageIncident');
 const { AuditLogModel, AuditLogSchema } = require('./AuditLog');
 const { ClientNetworkErrorLogModel, ClientNetworkErrorLogSchema } = require('./ClientNetworkErrorLog');
+const ArchiveModels = require('./ArchiveModels');
 
 module.exports = {
     CandidateModel,
@@ -84,6 +85,7 @@ module.exports = {
     AuditLogModel,
     AuditLogSchema,
     ClientNetworkErrorLogModel,
-    ClientNetworkErrorLogSchema
+    ClientNetworkErrorLogSchema,
+    ...ArchiveModels
 };
 

@@ -4,6 +4,36 @@ const fs = require('fs');
 const path = require('path');
 
 const DB_FILE = path.join(__dirname, '..', 'db.json');
+const ARCHIVE_DB_FILE = path.join(__dirname, '..', 'db_archive.json');
+
+const deriveArchiveMongoUri = (primaryUri = '') => {
+    if (process.env.ARCHIVE_MONGO_URI && process.env.ARCHIVE_MONGO_URI.trim()) {
+        return process.env.ARCHIVE_MONGO_URI.trim();
+    }
+    const raw = String(primaryUri || 'mongodb://localhost:27017/bics_db').trim();
+    try {
+        // Preserve scheme, credentials, host and query params while targeting persistent bics_transcripts_archive DB
+        const qIdx = raw.indexOf('?');
+        const base = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
+        const query = qIdx >= 0 ? raw.slice(qIdx) : '';
+        const schemeEnd = base.indexOf('://');
+        const slashIdx = schemeEnd >= 0 ? base.indexOf('/', schemeEnd + 3) : base.lastIndexOf('/');
+        if (slashIdx === -1) {
+            return `${base}/bics_transcripts_archive${query}`;
+        }
+        return `${base.slice(0, slashIdx)}/bics_transcripts_archive${query}`;
+    } catch {
+        return 'mongodb://localhost:27017/bics_transcripts_archive';
+    }
+};
+
+const initialArchiveDB = {
+    semesters: [],
+    courses: [],
+    studentTranscripts: [],
+    repeatAssignments: [],
+    resultBatches: []
+};
 
 const initialDB = {
     candidates: [
@@ -229,10 +259,50 @@ const saveJSONData = (data) => {
     }
 };
 
+const getArchiveJSONData = () => {
+    try {
+        if (fs.existsSync(ARCHIVE_DB_FILE)) {
+            return JSON.parse(fs.readFileSync(ARCHIVE_DB_FILE, 'utf8'));
+        }
+    } catch (e) {
+        console.error("Failed to read archive JSON data:", e);
+    }
+    return JSON.parse(JSON.stringify(initialArchiveDB));
+};
+
+const saveArchiveJSONData = (data) => {
+    try {
+        if (!process.env.VERCEL) {
+            fs.writeFileSync(ARCHIVE_DB_FILE, JSON.stringify(data, null, 2));
+        }
+    } catch (e) {
+        console.error("Archive JSON write bypassed on serverless:", e.message);
+    }
+};
+
 const dbState = {
     useMongo: false,
-    isConnected: false
+    isConnected: false,
+    archiveConnected: false,
+    useArchiveMongo: false
 };
+
+const archiveConnection = mongoose.createConnection();
+archiveConnection.set('bufferCommands', false);
+archiveConnection.on('connected', () => {
+    dbState.archiveConnected = true;
+    dbState.useArchiveMongo = true;
+    console.log("--> Persistent Archive DB connection established (bics_transcripts_archive).");
+});
+archiveConnection.on('disconnected', () => {
+    dbState.archiveConnected = false;
+    dbState.useArchiveMongo = false;
+});
+archiveConnection.on('error', (err) => {
+    dbState.archiveConnected = false;
+    dbState.useArchiveMongo = false;
+    console.warn("--> Persistent Archive DB connection warning:", err.message);
+});
 
 let isConnecting = false;
 let lastConnectAttempt = 0;
@@ -275,6 +345,7 @@ const connectDB = async (models = {}) => {
 
     try {
         console.log("--> Connecting to MongoDB Atlas...");
+        const archiveUri = deriveArchiveMongoUri(MONGO_URI);
         await mongoose.connect(MONGO_URI, { 
             serverSelectionTimeoutMS: 5000,
             connectTimeoutMS: 10000,
@@ -286,6 +357,23 @@ const connectDB = async (models = {}) => {
         dbState.isConnected = true;
         dbState.useMongo = true;
         console.log("--> Connected to MongoDB successfully.");
+
+        try {
+            if (archiveConnection.readyState !== 1) {
+                await archiveConnection.openUri(archiveUri, {
+                    serverSelectionTimeoutMS: 5000,
+                    connectTimeoutMS: 10000,
+                    socketTimeoutMS: 45000,
+                    maxPoolSize: 10,
+                    minPoolSize: 1,
+                    bufferCommands: false
+                });
+                dbState.archiveConnected = true;
+                dbState.useArchiveMongo = true;
+            }
+        } catch (archErr) {
+            console.warn("--> Archive DB openUri fallback warning (using local archive store if needed):", archErr.message);
+        }
         
         // Seed default database schema configurations if completely empty
         if (models.ConfigModel) {
@@ -338,8 +426,14 @@ const connectDB = async (models = {}) => {
 module.exports = {
     dbState,
     connectDB,
+    archiveConnection,
+    deriveArchiveMongoUri,
     getJSONData,
     saveJSONData,
+    getArchiveJSONData,
+    saveArchiveJSONData,
     initialDB,
-    DB_FILE
+    initialArchiveDB,
+    DB_FILE,
+    ARCHIVE_DB_FILE
 };

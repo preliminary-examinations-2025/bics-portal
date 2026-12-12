@@ -64,6 +64,9 @@ export default function Sidebar({
             <button className={`sidebar-item ${view === 'admin_coursework' ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={() => { setView('admin_coursework'); setIsMobileSidebarOpen(false); }}>
               <BookOpen size={16} /> Coursework
             </button>
+            <button className={`sidebar-item ${view === 'admin_courses' ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={() => { setView('admin_courses'); setIsMobileSidebarOpen(false); }}>
+              <Layers size={16} style={{ color: '#2563eb' }} /> Courses &amp; Semesters
+            </button>
 
             {/* 2. STUDENT RELATED */}
             <div className="sidebar-category" style={{ borderTop: '1px solid #e2e8f0', marginTop: '6px', paddingTop: '10px' }}>Student Related</div>
@@ -119,6 +122,9 @@ export default function Sidebar({
             </button>
             <button className={`sidebar-item ${view === 'admin_counterfoil' ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={() => { setView('admin_counterfoil'); setIsMobileSidebarOpen(false); }}>
               <CheckCircle size={16} style={{ color: '#0284c7' }} /> Counterfoil Approvals
+            </button>
+            <button className={`sidebar-item ${view === 'admin_results' ? 'active' : ''}`} style={{ justifyContent: 'flex-start', gap: '8px' }} onClick={() => { setView('admin_results'); setIsMobileSidebarOpen(false); }}>
+              <Award size={16} style={{ color: '#059669' }} /> Results Control
             </button>
 
             {/* 5. SYSTEM */}
@@ -363,12 +369,18 @@ export default function Sidebar({
             {dropdowns.academic && (
               <div className="dropdown-container">
                 <button 
-                  className="dropdown-item" 
-                  disabled 
-                  title="Coming soon"
-                  style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                  className={`dropdown-item ${view === 'results' ? 'active' : ''}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  onClick={() => { setView('results'); setIsMobileSidebarOpen(false); }}
                 >
-                  <Award size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Grades
+                  <Award size={14} style={{ flexShrink: 0, color: '#3b5998' }} />
+                  <span>Grades &amp; Results</span>
+                  {systemConfig?.resultsStatus === 'published' && (
+                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 5px', borderRadius: '8px', backgroundColor: '#dcfce7', color: '#166534', fontWeight: 'bold' }}>Live</span>
+                  )}
+                  {systemConfig?.resultsStatus === 'scheduled' && (
+                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 5px', borderRadius: '8px', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 'bold' }}>Soon</span>
+                  )}
                 </button>
                 <button 
                   className="dropdown-item" 

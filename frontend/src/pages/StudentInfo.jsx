@@ -17,65 +17,27 @@ import {
 } from 'lucide-react';
 import { formatMediaUrl } from '../utils/media';
 
-// Standard 6 academic courses for BICS with credit 4.0 each
-const ACADEMIC_COURSES = [
-  {
-    code: "R526CS01T",
-    name: "Introduction to Computer Science",
-    type: "Theory",
-    credits: "4.0",
-    examMode: "Written Counterfoil (WF)",
-    semester: "Semester I",
-    batch: "2026 Regular"
-  },
-  {
-    code: "R526CS02T",
-    name: "Programming Fundamentals with C++",
-    type: "Theory",
-    credits: "4.0",
-    examMode: "Written Counterfoil (WF)",
-    semester: "Semester I",
-    batch: "2026 Regular"
-  },
-  {
-    code: "R526CS03T",
-    name: "Basics of Web Development",
-    type: "Theory",
-    credits: "4.0",
-    examMode: "Written Counterfoil (WF)",
-    semester: "Semester I",
-    batch: "2026 Regular"
-  },
-  {
-    code: "R526CS04T",
-    name: "Mathematical Thinking",
-    type: "Theory",
-    credits: "4.0",
-    examMode: "Written Counterfoil (WF)",
-    semester: "Semester I",
-    batch: "2026 Regular"
-  },
-  {
-    code: "R526CS02L",
-    name: "Programming Fundamentals with C++ Lab",
-    type: "Practical Lab",
-    credits: "4.0",
-    examMode: "Online Testing Terminal (OT)",
-    semester: "Semester I",
-    batch: "2026 Regular"
-  },
-  {
-    code: "R526CS03L",
-    name: "Basics of Web Development Lab",
-    type: "Practical Lab",
-    credits: "4.0",
-    examMode: "Online Testing Terminal (OT)",
-    semester: "Semester I",
-    batch: "2026 Regular"
-  }
+// Fallback courses if dynamic catalog hasn't finished loading
+const FALLBACK_ACADEMIC_COURSES = [
+  { code: "R526CS01T", name: "Introduction to Computer Science", type: "Theory", credits: "4.0", examMode: "Written Counterfoil (WF)", semester: "Semester I", batch: "2026 Regular" },
+  { code: "R526CS02T", name: "Programming Fundamentals with C++", type: "Theory", credits: "4.0", examMode: "Written Counterfoil (WF)", semester: "Semester I", batch: "2026 Regular" },
+  { code: "R526CS03T", name: "Basics of Web Development", type: "Theory", credits: "4.0", examMode: "Written Counterfoil (WF)", semester: "Semester I", batch: "2026 Regular" },
+  { code: "R526CS04T", name: "Mathematical Thinking", type: "Theory", credits: "4.0", examMode: "Written Counterfoil (WF)", semester: "Semester I", batch: "2026 Regular" },
+  { code: "R526CS02L", name: "Programming Fundamentals with C++ Lab", type: "Practical Lab", credits: "2.0", examMode: "Online Testing Terminal (OT)", semester: "Semester I", batch: "2026 Regular" },
+  { code: "R526CS03L", name: "Basics of Web Development Lab", type: "Practical Lab", credits: "2.0", examMode: "Online Testing Terminal (OT)", semester: "Semester I", batch: "2026 Regular" }
 ];
 
-export default function StudentInfo({ studentProfile }) {
+export default function StudentInfo({ studentProfile, courses = [] }) {
+  const ACADEMIC_COURSES = (Array.isArray(courses) && courses.length > 0)
+    ? courses.map(c => ({
+        code: c.code || c.courseCode,
+        name: c.name || c.courseName,
+        type: (c.type || c.courseType) === 'lab' ? 'Practical Lab' : 'Theory',
+        credits: Number(c.credits ?? ((c.type || c.courseType) === 'lab' ? 2 : 4)).toFixed(1),
+        examMode: c.examMode || ((c.type || c.courseType) === 'lab' ? 'Online Testing Terminal (OT)' : 'Written Counterfoil (WF)'),
+        isRepeatCourse: Boolean(c.isRepeatCourse)
+      }))
+    : FALLBACK_ACADEMIC_COURSES;
   const [copiedField, setCopiedField] = useState('');
 
   if (!studentProfile) return null;

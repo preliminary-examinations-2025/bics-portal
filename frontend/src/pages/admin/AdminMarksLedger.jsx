@@ -139,17 +139,46 @@ function calculateLiveStudentEntry(m, courseType) {
     scaledEse = truncateToTwoDigits(Math.min(40, Math.max(0, ((wEse + oEse + expEse + vEse) / 250) * 40)));
   }
 
-  const finalScore = truncateToTwoDigits(totalTa + scaledMst + scaledEse);
+  const taMax = isTheory ? 20 : 40;
+  const mstMax = isTheory ? 30 : 20;
+  const eseMax = isTheory ? 50 : 40;
+  const rawRounded = Math.ceil(Math.max(0, Math.min(100, Number(totalTa + scaledMst + scaledEse))) * 100 - 1e-9) / 100;
+  let finalScore = rawRounded;
+  for (const boundary of [60, 70, 80, 90, 100]) {
+    if (finalScore >= boundary - 0.5 && finalScore < boundary) {
+      finalScore = boundary;
+      break;
+    }
+  }
+
   let grade = 'FF';
   let gradePoint = 0;
   let status = 'FAIL';
 
-  if (finalScore >= 91) { grade = 'AA'; gradePoint = 10; status = 'PASS'; }
-  else if (finalScore >= 81) { grade = 'AB'; gradePoint = 9; status = 'PASS'; }
-  else if (finalScore >= 71) { grade = 'BB'; gradePoint = 8; status = 'PASS'; }
-  else if (finalScore >= 65) { grade = 'CC'; gradePoint = 7; status = 'PASS'; }
-  else if (finalScore >= 60) { grade = 'DD'; gradePoint = 6; status = 'PASS'; }
-  else { grade = 'FF'; gradePoint = 0; status = 'FAIL'; }
+  if (finalScore >= 60) {
+    gradePoint = Math.min(10, Math.max(6, Math.ceil(finalScore / 10)));
+    const gMap = { 10: 'AA', 9: 'AB', 8: 'BB', 7: 'CC', 6: 'DD' };
+    grade = gMap[gradePoint] || 'DD';
+    status = 'PASS';
+  }
+
+  const componentMinPassed =
+    totalTa >= truncateToTwoDigits(taMax * 0.4) &&
+    scaledMst >= truncateToTwoDigits(mstMax * 0.4) &&
+    scaledEse >= truncateToTwoDigits(eseMax * 0.4);
+
+  let componentReviewStatus = 'not_required';
+  if (finalScore >= 60 && !componentMinPassed) {
+    if (m.componentReviewStatus === 'condoned_pass') componentReviewStatus = 'condoned_pass';
+    else if (m.componentReviewStatus === 'failed_enforced') {
+      componentReviewStatus = 'failed_enforced';
+      grade = 'FF';
+      gradePoint = 0;
+      status = 'FAIL';
+    } else {
+      componentReviewStatus = 'pending_review';
+    }
+  }
 
   return {
     ...m,
@@ -168,11 +197,15 @@ function calculateLiveStudentEntry(m, courseType) {
     finalScore,
     grade,
     gradePoint,
-    status
+    status,
+    componentMinPassed,
+    componentReviewStatus
   };
 }
 
 export default function AdminMarksLedger() {
+  const [semesters, setSemesters] = useState([]);
+  const [selectedSemesterCode, setSelectedSemesterCode] = useState('');
   const [courses, setCourses] = useState([]);
   const [selectedCourseCode, setSelectedCourseCode] = useState('R526CS01T');
   const [activeTab, setActiveTab] = useState('ta'); // 'ta', 'mst', 'ese', 'consolidated', 'master'
@@ -213,13 +246,33 @@ export default function AdminMarksLedger() {
 
   const isTheory = (ledgerData?.courseType || (selectedCourseCode.endsWith('L') ? 'lab' : 'theory')) === 'theory';
 
-  // Fetch Course List & Master Transcripts
-  const fetchCourses = async () => {
+  // Fetch Semesters, Course List & Master Transcripts
+  const fetchSemestersList = async () => {
     try {
-      const res = await fetch(`${API_BASE}/admin/marks-ledger/courses`);
+      const res = await fetch(`${API_BASE}/courses/semesters`);
+      const data = await res.json();
+      if (data && Array.isArray(data.semesters)) {
+        setSemesters(data.semesters);
+        if (!selectedSemesterCode && data.activeSemesterCode) {
+          setSelectedSemesterCode(data.activeSemesterCode);
+        }
+      }
+    } catch (e) {
+      console.error("Failed to load semesters:", e);
+    }
+  };
+
+  const fetchCourses = async (semCodeOverride = null) => {
+    const sem = semCodeOverride || selectedSemesterCode || '';
+    try {
+      const q = sem ? `?semesterCode=${encodeURIComponent(sem)}` : '';
+      const res = await fetch(`${API_BASE}/admin/marks-ledger/courses${q}`);
       const data = await res.json();
       if (Array.isArray(data)) {
         setCourses(data);
+        if (data.length > 0 && !data.some(c => c.code === selectedCourseCode)) {
+          setSelectedCourseCode(data[0].code);
+        }
       }
     } catch (e) {
       console.error("Failed to load courses:", e);
@@ -291,9 +344,11 @@ export default function AdminMarksLedger() {
     }
   };
 
-  const fetchMasterTranscripts = async () => {
+  const fetchMasterTranscripts = async (semCodeOverride = null) => {
+    const sem = semCodeOverride || selectedSemesterCode || '';
     try {
-      const res = await fetch(`${API_BASE}/admin/marks-ledger/master-transcripts`);
+      const q = sem ? `?semesterCode=${encodeURIComponent(sem)}` : '';
+      const res = await fetch(`${API_BASE}/admin/marks-ledger/master-transcripts${q}`);
       const data = await res.json();
       if (data && data.transcripts) {
         setMasterTranscripts(data);
@@ -304,9 +359,13 @@ export default function AdminMarksLedger() {
   };
 
   useEffect(() => {
-    fetchCourses();
-    fetchMasterTranscripts();
+    fetchSemestersList();
   }, []);
+
+  useEffect(() => {
+    fetchCourses(selectedSemesterCode);
+    fetchMasterTranscripts(selectedSemesterCode);
+  }, [selectedSemesterCode]);
 
   useEffect(() => {
     if (selectedCourseCode) {
@@ -785,22 +844,42 @@ export default function AdminMarksLedger() {
 
         {/* Course Toolbar & Universal Online Test Linking */}
         <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid #e8eff7' }}>
-          {/* Active Course Selector */}
-          <div style={{ marginBottom: '12px' }}>
-            <label style={{ fontSize: '8.5pt', fontWeight: 'bold', color: '#3b5998', display: 'block', marginBottom: '4px' }}>
-              Select Active Course:
-            </label>
-            <select
-              value={selectedCourseCode}
-              onChange={(e) => setSelectedCourseCode(e.target.value)}
-              style={{ width: '100%', maxWidth: '580px', padding: '6px 10px', borderRadius: '4px', border: '1px solid #b9c9fe', fontSize: '9pt', fontWeight: 'bold', color: '#2c4273', backgroundColor: '#ffffff' }}
-            >
-              {courses.map(c => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.name} ({c.type === 'theory' ? 'Theory 20-30-50' : 'Lab 40-20-40'}) {c.isLocked ? '[LOCKED]' : ''}
-                </option>
-              ))}
-            </select>
+          {/* Semester & Active Course Selector */}
+          <div style={{ marginBottom: '12px', display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            {semesters.length > 0 && (
+              <div>
+                <label style={{ fontSize: '8.5pt', fontWeight: 'bold', color: '#3b5998', display: 'block', marginBottom: '4px' }}>
+                  Semester:
+                </label>
+                <select
+                  value={selectedSemesterCode}
+                  onChange={(e) => setSelectedSemesterCode(e.target.value)}
+                  style={{ padding: '6px 10px', borderRadius: '4px', border: '1px solid #b9c9fe', fontSize: '9pt', fontWeight: 'bold', color: '#2c4273', backgroundColor: '#ffffff' }}
+                >
+                  {semesters.map(s => (
+                    <option key={s.semesterCode} value={s.semesterCode}>
+                      {s.title} ({s.semesterCode}){s.isActive ? ' • Active' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div style={{ flex: '1 1 320px' }}>
+              <label style={{ fontSize: '8.5pt', fontWeight: 'bold', color: '#3b5998', display: 'block', marginBottom: '4px' }}>
+                Select Active Course:
+              </label>
+              <select
+                value={selectedCourseCode}
+                onChange={(e) => setSelectedCourseCode(e.target.value)}
+                style={{ width: '100%', maxWidth: '580px', padding: '6px 10px', borderRadius: '4px', border: '1px solid #b9c9fe', fontSize: '9pt', fontWeight: 'bold', color: '#2c4273', backgroundColor: '#ffffff' }}
+              >
+                {courses.map(c => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.name} ({c.credits || (c.type === 'lab' ? 2 : 4)} Cr • {c.type === 'theory' ? 'Theory' : 'Lab'}) {c.isLocked ? '[LOCKED]' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Universal Online Test Linkers Grid */}
@@ -1868,7 +1947,7 @@ export default function AdminMarksLedger() {
                 Consolidated Course Evaluation &amp; Letter Grade Sheet (100 Marks)
               </h3>
               <div style={{ fontSize: '7.5pt', color: '#64748b', marginTop: '2px' }}>
-                Grade Scale: 91-100: <strong>AA</strong> (10) | 81-90: <strong>AB</strong> (9) | 71-80: <strong>BB</strong> (8) | 65-70: <strong>CC</strong> (7) | 60-64: <strong>DD</strong> (6) | &lt; 60: <strong>FF</strong> (0).
+                Grade Scale (`ceil(score/10)`): &gt; 90: <strong>AA</strong> (10) | &gt; 80: <strong>AB</strong> (9) | &gt; 70: <strong>BB</strong> (8) | &gt; 60: <strong>CC</strong> (7) | 60: <strong>DD</strong> (6) | &lt; 60: <strong>FF</strong> (0). Component min: 40% (TA/MST/ESE).
               </div>
             </div>
 
@@ -1928,11 +2007,11 @@ export default function AdminMarksLedger() {
                         fontWeight: 'bold',
                         padding: '2px 7px',
                         borderRadius: '3px',
-                        backgroundColor: sm.status === 'PASS' ? '#f0f4fa' : '#fdf2f2',
-                        color: sm.status === 'PASS' ? '#3b5998' : '#991b1b',
-                        border: `1px solid ${sm.status === 'PASS' ? '#b9c9fe' : '#fecaca'}`
+                        backgroundColor: sm.componentReviewStatus === 'pending_review' ? '#fef3c7' : (sm.status === 'PASS' ? '#f0f4fa' : '#fdf2f2'),
+                        color: sm.componentReviewStatus === 'pending_review' ? '#b45309' : (sm.status === 'PASS' ? '#3b5998' : '#991b1b'),
+                        border: `1px solid ${sm.componentReviewStatus === 'pending_review' ? '#fcd34d' : (sm.status === 'PASS' ? '#b9c9fe' : '#fecaca')}`
                       }}>
-                        {sm.status}
+                        {sm.componentReviewStatus === 'pending_review' ? 'REVIEW (<40%)' : sm.status}
                       </span>
                     </td>
                   </tr>

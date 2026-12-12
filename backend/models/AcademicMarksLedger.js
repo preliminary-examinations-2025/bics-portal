@@ -4,6 +4,11 @@ const AcademicMarksLedgerSchema = new mongoose.Schema({
     courseCode: { type: String, required: true, unique: true },
     courseName: { type: String, required: true },
     courseType: { type: String, enum: ['theory', 'lab'], required: true },
+    semesterCode: { type: String, default: 'SEM-1' },
+    credits: { type: Number, default: 4 },
+    taMaxWeight: { type: Number, default: 20 },
+    mstMaxWeight: { type: Number, default: 30 },
+    eseMaxWeight: { type: Number, default: 50 },
     linkedOnlineTestId: { type: String, default: '' },
     linkedMstOnlineTestId: { type: String, default: '' },
     linkedEseOnlineTestId: { type: String, default: '' },
@@ -101,9 +106,21 @@ const AcademicMarksLedgerSchema = new mongoose.Schema({
         scaledMst: { type: Number, default: 0 },
         scaledEse: { type: Number, default: 0 },
         finalScore: { type: Number, default: 0 },
+        rawFinalScore: { type: Number, default: 0 },
         grade: { type: String, default: 'FF' },
         gradePoint: { type: Number, default: 0 },
-        status: { type: String, enum: ['PASS', 'FAIL'], default: 'FAIL' }
+        status: { type: String, enum: ['PASS', 'FAIL'], default: 'FAIL' },
+        // Internal 40% Component Gate & Fail Resolution Metadata (Admin/Archive only)
+        componentMinPassed: { type: Boolean, default: true },
+        componentShortfalls: { type: [String], default: [] },
+        componentReviewStatus: { type: String, enum: ['not_required', 'pending_review', 'condoned_pass', 'failed_enforced'], default: 'not_required' },
+        componentReviewNote: { type: String, default: '' },
+        componentReviewedBy: { type: String, default: '' },
+        componentReviewedAt: Date,
+        failResolutionType: { type: String, enum: ['NONE', 'ELIGIBLE_REPEAT_ESE', 'REPEAT_COURSE'], default: 'NONE' },
+        reevaluationEligible: { type: Boolean, default: false },
+        isRepeatAttempt: { type: Boolean, default: false },
+        attemptNumber: { type: Number, default: 1 }
     }]
 }, { versionKey: false, timestamps: true });
 

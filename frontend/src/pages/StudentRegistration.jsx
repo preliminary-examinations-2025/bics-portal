@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, User, Home, Phone, Mail, BookOpen, Upload, CheckCircle, Lock, FileText } from 'lucide-react';
 
-const COURSES_LIST = [
+const FALLBACK_COURSES_LIST = [
   "R526CS01T - Introduction to Computer Science",
   "R526CS02T - Programming Fundamentals with C++",
   "R526CS03T - Basics of Web Development",
@@ -20,8 +20,10 @@ export default function StudentRegistration({
   handleStudentRegistrationSubmit,
   handlePhotoChange,
   handleSigChange,
-  handleUndertakingChange
+  handleUndertakingChange,
+  coursesList = []
 }) {
+  const COURSES_LIST = Array.isArray(coursesList) && coursesList.length > 0 ? coursesList : FALLBACK_COURSES_LIST;
   if (!studentProfile || !systemConfig) return null;
 
   return (

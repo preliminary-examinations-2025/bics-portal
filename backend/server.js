@@ -46,6 +46,8 @@ const adminMediaRouter = require('./routes/adminMedia');
 const adminSystemHealthRouter = require('./routes/adminSystemHealth');
 const kataRouter = require('./routes/kata');
 const examAttendanceRouter = require('./routes/examAttendance');
+const academicCatalogRouter = require('./routes/academicCatalog');
+const resultsRouter = require('./routes/results');
 const { selectiveAuditMiddleware } = require('./middleware/selectiveAudit');
 const { startHealthLedgerWorker, recordGracefulShutdown } = require('./workers/healthLedgerWorker');
 
@@ -148,6 +150,10 @@ app.use('/api/admin/media', adminMediaRouter);
 app.use('/api/admin', adminSystemHealthRouter);
 app.use('/api/kata', kataRouter);
 app.use('/api/attendance', examAttendanceRouter);
+app.use('/api/courses', academicCatalogRouter);
+app.use('/api/admin/courses', academicCatalogRouter);
+app.use('/api/results', resultsRouter);
+app.use('/api/admin/results', resultsRouter);
 
 // Global Technical Error Handling Middleware
 app.use(async (err, req, res, next) => {

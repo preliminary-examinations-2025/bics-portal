@@ -25,10 +25,12 @@ import StudentCoC from './pages/StudentCoC';
 import ExitFormView from './pages/ExitFormView';
 import ChangePassword from './pages/ChangePassword';
 import StudentObjectionsView from './pages/StudentObjectionsView';
+import StudentResultsView from './pages/StudentResultsView';
 
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminCandidates from './pages/admin/AdminCandidates';
 import AdminCoursework from './pages/admin/AdminCoursework';
+import AdminCoursesManager from './pages/admin/AdminCoursesManager';
 import AdminTests from './pages/admin/AdminTests';
 import AdminLogs from './pages/admin/AdminLogs';
 import AdminProctoring from './pages/admin/AdminProctoring';
@@ -39,6 +41,7 @@ import AdminRecycleBin from './pages/admin/AdminRecycleBin';
 import AdminAttendance from './pages/admin/AdminAttendance';
 import AdminCounterfoilView from './pages/admin/AdminCounterfoilView';
 import AdminMarksLedger from './pages/admin/AdminMarksLedger';
+import AdminResults from './pages/admin/AdminResults';
 import AdminDatabaseViewer from './pages/admin/AdminDatabaseViewer';
 import AdminEmails from './pages/admin/AdminEmails';
 import AdminKataManager from './pages/admin/AdminKataManager';
@@ -203,11 +206,17 @@ const PATH_TO_VIEW_MAP = {
   '/main/support/feedback': 'midsem',
   '/exit/form': 'exit',
   '/main/exit/form': 'exit',
+  '/student/results': 'results',
+  '/main/student/results': 'results',
+  '/academic/results': 'results',
+  '/main/academic/results': 'results',
   '/admin/dashboard': 'admin',
   '/main/admin/dashboard': 'admin',
   '/admin/candidates': 'admin_candidates',
   '/admin/attendance': 'admin_attendance',
   '/admin/coursework': 'admin_coursework',
+  '/admin/courses': 'admin_courses',
+  '/main/admin/courses': 'admin_courses',
   '/admin/logs': 'admin_logs',
   '/admin/proctoring': 'admin_proctoring',
   '/admin/tickets': 'admin_tickets',
@@ -217,6 +226,8 @@ const PATH_TO_VIEW_MAP = {
   '/admin/recyclebin': 'admin_recyclebin',
   '/admin/counterfoil': 'admin_counterfoil',
   '/admin/marks-ledger': 'admin_marks_ledger',
+  '/admin/results': 'admin_results',
+  '/main/admin/results': 'admin_results',
   '/admin/database': 'admin_database',
   '/admin/emails': 'admin_emails',
   '/admin/media': 'admin_media',
@@ -423,6 +434,7 @@ function PortalApp() {
   const [profileError, setProfileError] = useState('');
   const [ledgerQrData, setLedgerQrData] = useState(null);
   const [systemConfig, setSystemConfig] = useState(null);
+  const [dynamicCourses, setDynamicCourses] = useState([]);
   const [configLoading, setConfigLoading] = useState(true);
   const [configError, setConfigError] = useState('');
   const [activeTestsLoading, setActiveTestsLoading] = useState(false);
@@ -479,10 +491,12 @@ function PortalApp() {
     midsem: '/support/feedback',
     endsem: '/support/feedback',
     exit: '/exit/form',
+    results: '/student/results',
     admin: '/admin/dashboard',
     admin_candidates: '/admin/candidates',
     admin_attendance: '/admin/attendance',
     admin_coursework: '/admin/coursework',
+    admin_courses: '/admin/courses',
     admin_logs: '/admin/logs',
     admin_proctoring: '/admin/proctoring',
     admin_tickets: '/admin/tickets',
@@ -492,6 +506,7 @@ function PortalApp() {
     admin_recyclebin: '/admin/recyclebin',
     admin_counterfoil: '/admin/counterfoil',
     admin_marks_ledger: '/admin/marks-ledger',
+    admin_results: '/admin/results',
     admin_database: '/admin/database',
     admin_emails: '/admin/emails',
     admin_media: '/admin/media',
@@ -518,10 +533,10 @@ function PortalApp() {
     if (targetView === 'login') return true;
     if (targetView === 'changepassword') return true;
     if (role === 'admin') {
-      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_kata'].includes(targetView);
+      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_courses', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_results', 'admin_kata'].includes(targetView);
     }
     if (isStudentRole(role)) {
-      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
+      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'results', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
     }
     return false;
   };
@@ -3404,6 +3419,78 @@ int main() {
     }
   }, [selectedQuestionIndex, activeExam, examAnswers]);
 
+  const fetchDynamicCourses = async () => {
+    try {
+      const endpoint = getAuthToken() ? `${API_BASE}/courses/active` : `${API_BASE}/courses/catalog`;
+      const res = await fetch(endpoint);
+      const data = await safeReadJson(res);
+      if (res.ok && data?.success && Array.isArray(data.courses)) {
+        setDynamicCourses(data.courses);
+        return data.courses;
+      }
+    } catch (e) {
+      console.error('Error fetching dynamic course catalog:', e);
+    }
+    return null;
+  };
+
+  const dynamicCourseObjects = React.useMemo(() => {
+    if (Array.isArray(dynamicCourses) && dynamicCourses.length > 0) {
+      return dynamicCourses.map(c => {
+        const code = String(c.courseCode || c.code || '').trim();
+        const name = String(c.courseName || c.name || '').trim();
+        const typeRaw = String(c.courseType || c.type || (/L$/i.test(code) ? 'lab' : 'theory')).toLowerCase();
+        return {
+          code,
+          courseCode: code,
+          name,
+          courseName: name,
+          type: typeRaw === 'lab' || typeRaw === 'practical' ? 'Practical Lab' : 'Theory',
+          courseType: typeRaw === 'lab' || typeRaw === 'practical' ? 'lab' : 'theory',
+          credits: c.credits !== undefined && c.credits !== null ? Number(c.credits).toFixed(1) : (typeRaw === 'lab' ? '2.0' : '4.0'),
+          examMode: c.examMode || (typeRaw === 'lab' ? 'Online Testing Terminal (OT)' : 'Written Counterfoil (WF)'),
+          semester: c.semesterTitle || c.semesterCode || 'Semester I',
+          semesterCode: c.semesterCode || 'SEM-1',
+          batch: c.batch || '2026 Regular',
+          isRepeatAssignment: Boolean(c.isRepeatAssignment)
+        };
+      });
+    }
+    return COURSES_LIST.map(str => {
+      const [code, ...rest] = str.split(' - ');
+      const cCode = (code || '').trim();
+      const isLab = /L$/i.test(cCode);
+      return {
+        code: cCode,
+        courseCode: cCode,
+        name: rest.join(' - ').trim(),
+        courseName: rest.join(' - ').trim(),
+        type: isLab ? 'Practical Lab' : 'Theory',
+        courseType: isLab ? 'lab' : 'theory',
+        credits: isLab ? '2.0' : '4.0',
+        examMode: isLab ? 'Online Testing Terminal (OT)' : 'Written Counterfoil (WF)',
+        semester: 'Semester I',
+        semesterCode: 'SEM-1',
+        batch: '2026 Regular'
+      };
+    });
+  }, [dynamicCourses]);
+
+  const dynamicCourseStrings = React.useMemo(
+    () => dynamicCourseObjects.map(c => `${c.code} - ${c.name}`),
+    [dynamicCourseObjects]
+  );
+
+  const openDiscrepancyTicket = ({ category = 'Result / Grade Discrepancy', subject = '', message = '' } = {}) => {
+    setContactCategory(category);
+    setContactSubject(subject);
+    setContactMessage(message);
+    setContactSuccess('');
+    setContactError('');
+    setContactSubView('form');
+    setView('contact');
+  };
+
   const fetchConfig = async () => {
     setConfigLoading(true);
     setConfigError('');
@@ -3417,6 +3504,7 @@ int main() {
         return null;
       }
       setSystemConfig(prev => ({ ...(prev || {}), ...data }));
+      fetchDynamicCourses();
       return data;
     } catch (e) {
       console.error('Error fetching system config:', e);
@@ -4070,6 +4158,7 @@ int main() {
       if (isInitialUserHydration) {
         fetchStudentProfile();
         fetchStudentObjections(userId);
+        fetchDynamicCourses();
       } else if (!studentProfile && view !== 'register' && view !== 'info' && view !== 'hallticket') {
         fetchStudentProfile();
       }
@@ -4427,7 +4516,7 @@ int main() {
     formData.append('personalPhone', regForm.personalPhone);
     formData.append('personalEmail', regForm.personalEmail);
     formData.append('collegeEmail', regForm.collegeEmail);
-    formData.append('courses', JSON.stringify(COURSES_LIST)); // All 4 courses required
+    formData.append('courses', JSON.stringify(dynamicCourseStrings)); // Active semester + assigned repeat courses
 
     // Append memory-buffers
     formData.append('photo', photoFile);
@@ -4504,8 +4593,8 @@ int main() {
     let missingInfo = '';
     let firstMissingIdx = -1;
 
-    for (let i = 0; i < COURSES_LIST.length; i++) {
-      const course = COURSES_LIST[i];
+    for (let i = 0; i < dynamicCourseStrings.length; i++) {
+      const course = dynamicCourseStrings[i];
       const a = feedbackAnswers[course] || {};
       
       // Check ratings Q1 to Q9 (indexes 0 to 8)
@@ -4537,7 +4626,7 @@ int main() {
 
     // Format answers map (10 elements per course)
     const formatted = {};
-    COURSES_LIST.forEach(course => {
+    dynamicCourseStrings.forEach(course => {
       const a = feedbackAnswers[course] || {};
       formatted[course] = [
         String(a[0] || '3'),
@@ -4618,11 +4707,11 @@ int main() {
     if ((targetView === 'onlinetest' || targetView === 'onlinetest_setup') && !allowedTestAccess) return false;
     
     if (user.role === 'admin') {
-      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_kata'].includes(targetView);
+      return ['admin', 'admin_candidates', 'admin_attendance', 'admin_coursework', 'admin_courses', 'admin_tests', 'admin_logs', 'admin_database', 'admin_emails', 'admin_media', 'admin_system_health', 'admin_proctoring', 'admin_tickets', 'admin_submissions', 'admin_objections', 'admin_recyclebin', 'admin_counterfoil', 'admin_marks_ledger', 'admin_results', 'admin_kata'].includes(targetView);
     }
     
     if (isStudentRole(user.role)) {
-      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
+      return ['announcements', 'register', 'info', 'conduct', 'attendance', 'schedule', 'hallticket', 'verification', 'counterfoil', 'objections', 'contact', 'midsem', 'endsem', 'exit', 'results', 'onlinetest', 'onlinetest_setup', 'lectures', 'materials', 'tests', 'submissions'].includes(targetView);
     }
     
     return false;
@@ -4788,6 +4877,7 @@ int main() {
                     handlePhotoChange={handlePhotoChange}
                     handleSigChange={handleSigChange}
                     handleUndertakingChange={handleUndertakingChange}
+                    coursesList={dynamicCourseStrings}
                   />
                 ) : (
                   <PortalDataStateCard
@@ -4807,6 +4897,7 @@ int main() {
                 studentProfile ? (
                   <StudentInfo
                     studentProfile={studentProfile}
+                    courses={dynamicCourseObjects}
                   />
                 ) : (
                   <PortalDataStateCard
@@ -4824,7 +4915,7 @@ int main() {
                   candidate={studentProfile}
                   user={user}
                   timetable={systemConfig?.timetable || adminTimetable || []}
-                  coursesList={COURSES_LIST}
+                  coursesList={dynamicCourseStrings}
                 />
               )}
 
@@ -4955,6 +5046,15 @@ int main() {
                   user={user}
                   studentProfile={studentProfile}
                   systemConfig={systemConfig}
+                  courses={dynamicCourseObjects}
+                />
+              )}
+
+              {view === 'results' && (
+                <StudentResultsView
+                  studentProfile={studentProfile}
+                  user={user}
+                  onRaiseDiscrepancyTicket={openDiscrepancyTicket}
                 />
               )}
 
@@ -5009,7 +5109,7 @@ int main() {
                     systemConfig={systemConfig}
                     setView={setView}
                     user={user}
-                    COURSES_LIST={COURSES_LIST}
+                    COURSES_LIST={dynamicCourseStrings}
                     feedbackAnswers={feedbackAnswers}
                     setFeedbackAnswers={setFeedbackAnswers}
                     activeCourseFeedbackIdx={activeCourseFeedbackIdx}
@@ -5247,6 +5347,7 @@ int main() {
                       setAdminManuallyEditedScores({});
                     }}
                     view={view}
+                    academicCourses={dynamicCourseObjects}
                   />
                 ) : (
                   <PortalDataStateCard
@@ -5360,6 +5461,18 @@ int main() {
                 <AdminMarksLedger />
               )}
 
+              {view === 'admin_courses' && (
+                <AdminCoursesManager
+                  onCatalogUpdated={fetchDynamicCourses}
+                />
+              )}
+
+              {view === 'admin_results' && (
+                <AdminResults
+                  setView={setView}
+                />
+              )}
+
               {view === 'admin_objections' && (
                 <AdminObjections
                   fetchAdminObjections={fetchAdminObjections}
@@ -5396,7 +5509,7 @@ int main() {
                   attendanceExamName={attendanceExamName}
                   setAttendanceExamName={setAttendanceExamName}
                   adminTimetable={adminTimetable}
-                  COURSES_LIST={COURSES_LIST}
+                  COURSES_LIST={dynamicCourseStrings}
                   attendanceCustomDate={attendanceCustomDate}
                   setAttendanceCustomDate={setAttendanceCustomDate}
                   attendanceCustomTime={attendanceCustomTime}

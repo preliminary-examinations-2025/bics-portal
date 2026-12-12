@@ -548,8 +548,98 @@ function truncateToTwoDigits(val) {
     return Math.trunc(Number(val) * 100 + 1e-9) / 100;
 }
 
-function calculateMarksLedgerEntry(m, type) {
-    const isTheory = type === 'theory';
+function roundUpToTwoDecimals(val) {
+    if (val === undefined || val === null || isNaN(val)) return 0;
+    const clamped = Math.max(0, Math.min(100, Number(val)));
+    return Math.ceil(clamped * 100 - 1e-9) / 100;
+}
+
+function applyBoundaryRounding(rawTotal) {
+    const rounded = roundUpToTwoDecimals(rawTotal);
+    for (const boundary of [60, 70, 80, 90, 100]) {
+        if (rounded >= boundary - 0.5 && rounded < boundary) {
+            return boundary;
+        }
+    }
+    return rounded;
+}
+
+function getGradeFromScore(finalScore, passingScore = 60) {
+    const score = Number(finalScore || 0);
+    if (score < passingScore) {
+        return { grade: 'FF', gradePoint: 0, status: 'FAIL' };
+    }
+    const gp = Math.min(10, Math.max(6, Math.ceil(score / 10)));
+    const gradeMap = { 10: 'AA', 9: 'AB', 8: 'BB', 7: 'CC', 6: 'DD' };
+    return { grade: gradeMap[gp] || 'DD', gradePoint: gp, status: 'PASS' };
+}
+
+function calculateSemesterAndCumulativeGpa(courses = [], priorSemesters = []) {
+    const normalizeCourse = (c) => {
+        const credits = Math.max(0, Number(c?.credits ?? (c?.courseType === 'lab' || c?.type === 'lab' ? 2 : 4)));
+        const gp = Math.max(0, Number(c?.gradePoint ?? 0));
+        const isPass = c?.status === 'PASS' && c?.grade !== 'FF' && gp > 0;
+        return { credits, gp, isPass };
+    };
+
+    let semRegCredits = 0;
+    let semEarnedCredits = 0;
+    let semWeightedPoints = 0;
+    let coursesPassed = 0;
+
+    (courses || []).forEach(c => {
+        const { credits, gp, isPass } = normalizeCourse(c);
+        semRegCredits += credits;
+        semWeightedPoints += credits * gp;
+        if (isPass) {
+            semEarnedCredits += credits;
+            coursesPassed++;
+        }
+    });
+
+    const sgpa = semRegCredits > 0 ? Number((semWeightedPoints / semRegCredits).toFixed(2)) : 0;
+
+    let cumRegCredits = semRegCredits;
+    let cumEarnedCredits = semEarnedCredits;
+    let cumWeightedPoints = semWeightedPoints;
+
+    (priorSemesters || []).forEach(sem => {
+        (sem?.courses || []).forEach(c => {
+            const { credits, gp, isPass } = normalizeCourse(c);
+            cumRegCredits += credits;
+            cumWeightedPoints += credits * gp;
+            if (isPass) cumEarnedCredits += credits;
+        });
+    });
+
+    const cgpa = cumRegCredits > 0 ? Number((cumWeightedPoints / cumRegCredits).toFixed(2)) : 0;
+    const totalCourses = Array.isArray(courses) ? courses.length : 0;
+    const overallStatus = totalCourses > 0 && coursesPassed === totalCourses ? 'PASS' : 'FAIL';
+
+    return {
+        creditsRegistered: Number(semRegCredits.toFixed(2)),
+        creditsEarned: Number(semEarnedCredits.toFixed(2)),
+        sgpa,
+        cgpa,
+        cumulativeCreditsRegistered: Number(cumRegCredits.toFixed(2)),
+        cumulativeCreditsEarned: Number(cumEarnedCredits.toFixed(2)),
+        coursesPassed,
+        totalCourses,
+        overallStatus
+    };
+}
+
+function calculateMarksLedgerEntry(m, typeOrCourseDef) {
+    const courseDef = (typeOrCourseDef && typeof typeOrCourseDef === 'object') ? typeOrCourseDef : { type: typeOrCourseDef };
+    const resolvedType = (courseDef.courseType || courseDef.type || 'theory').toLowerCase();
+    const isTheory = resolvedType === 'theory';
+
+    const taMaxWeight = Number(courseDef.taMaxWeight ?? (isTheory ? 20 : 40));
+    const mstMaxWeight = Number(courseDef.mstMaxWeight ?? (isTheory ? 30 : 20));
+    const eseMaxWeight = Number(courseDef.eseMaxWeight ?? (isTheory ? 50 : 40));
+    const passingScore = Number(courseDef.passingScore ?? 60);
+    const componentMinPercent = Number(courseDef.componentMinPercent ?? 40);
+    const credits = Number(m.credits ?? courseDef.credits ?? (isTheory ? 4 : 2));
 
     let totalTa = 0;
     let scaledAssignment = 0;
@@ -675,48 +765,89 @@ function calculateMarksLedgerEntry(m, type) {
     let scaledMst = 0;
     const wMst = Math.min(40, Math.max(0, Number(m.mstWritten || 0)));
     if (isTheory) {
-        // Theory: MST 40m graded to 30m
-        scaledMst = truncateToTwoDigits((wMst / 40) * 30);
+        // Theory: MST 40m graded to mstMaxWeight (default 30m)
+        scaledMst = truncateToTwoDigits((wMst / 40) * mstMaxWeight);
     } else {
-        // Lab: MST Online (40) + MST Written (40) + MST Viva (20) = 100m graded to 20m
+        // Lab: MST Online (40) + MST Written (40) + MST Viva (20) = 100m graded to mstMaxWeight (default 20m)
         const oMst = Math.min(40, Math.max(0, Number(m.mstOnline || 0)));
         const vMst = Math.min(20, Math.max(0, Number(m.mstViva || 0)));
         const rawMst = wMst + oMst + vMst;
-        scaledMst = truncateToTwoDigits((rawMst / 100) * 20);
+        scaledMst = truncateToTwoDigits((rawMst / 100) * mstMaxWeight);
     }
 
     // 3. End Semester Exam (ESE) Computation
     let scaledEse = 0;
     const wEse = Math.min(100, Math.max(0, Number(m.eseWritten || 0)));
     if (isTheory) {
-        // Theory: ESE 100m graded down to 50m
-        scaledEse = truncateToTwoDigits((wEse / 100) * 50);
+        // Theory: ESE 100m graded down to eseMaxWeight (default 50m)
+        scaledEse = truncateToTwoDigits((wEse / 100) * eseMaxWeight);
     } else {
-        // Lab: ESE Online (100) + ESE Written (100) + Practical Exam (50m: Experiment 25m + Viva 25m) = 250m graded to 40m
+        // Lab: ESE Online (100) + ESE Written (100) + Practical Exam (50m: Experiment 25m + Viva 25m) = 250m graded to eseMaxWeight (default 40m)
         const oEse = Math.min(100, Math.max(0, Number(m.eseOnline || 0)));
         const expEse = Math.min(25, Math.max(0, Number(m.eseExperiment || 0)));
         const vEse = Math.min(25, Math.max(0, Number(m.eseViva || 0)));
         const rawEse = wEse + oEse + expEse + vEse;
-        scaledEse = truncateToTwoDigits(Math.min(40, Math.max(0, (rawEse / 250) * 40)));
+        scaledEse = truncateToTwoDigits(Math.min(eseMaxWeight, Math.max(0, (rawEse / 250) * eseMaxWeight)));
     }
 
-    // 4. Final Consolidated Score & Letter Grade Computation (100 Marks Max)
-    const finalScore = truncateToTwoDigits(totalTa + scaledMst + scaledEse);
+    // 4. Final Consolidated Score (Rounded up to 2 decimals + all-boundary grace rounding) & Letter Grade Computation
+    const cappedTa = truncateToTwoDigits(Math.min(taMaxWeight, totalTa));
+    const rawFinalScore = roundUpToTwoDecimals(cappedTa + scaledMst + scaledEse);
+    const finalScore = applyBoundaryRounding(rawFinalScore);
 
-    let grade = 'FF';
-    let gradePoint = 0;
-    let status = 'FAIL';
+    let { grade, gradePoint, status } = getGradeFromScore(finalScore, passingScore);
 
-    if (finalScore >= 91) { grade = 'AA'; gradePoint = 10; status = 'PASS'; }
-    else if (finalScore >= 81) { grade = 'AB'; gradePoint = 9; status = 'PASS'; }
-    else if (finalScore >= 71) { grade = 'BB'; gradePoint = 8; status = 'PASS'; }
-    else if (finalScore >= 65) { grade = 'CC'; gradePoint = 7; status = 'PASS'; }
-    else if (finalScore >= 60) { grade = 'DD'; gradePoint = 6; status = 'PASS'; }
-    else { grade = 'FF'; gradePoint = 0; status = 'FAIL'; }
+    // 5. 40% Minimum Check Across TA, MST & ESE Components (Admin review required if >= 60 overall but component < 40%)
+    const minRatio = componentMinPercent / 100;
+    const minTaReq = truncateToTwoDigits(taMaxWeight * minRatio);
+    const minMstReq = truncateToTwoDigits(mstMaxWeight * minRatio);
+    const minEseReq = truncateToTwoDigits(eseMaxWeight * minRatio);
+
+    const componentShortfalls = [];
+    if (cappedTa < minTaReq) componentShortfalls.push(`TA (${cappedTa.toFixed(2)} / ${minTaReq.toFixed(2)} min)`);
+    if (scaledMst < minMstReq) componentShortfalls.push(`MST (${scaledMst.toFixed(2)} / ${minMstReq.toFixed(2)} min)`);
+    if (scaledEse < minEseReq) componentShortfalls.push(`ESE (${scaledEse.toFixed(2)} / ${minEseReq.toFixed(2)} min)`);
+
+    const componentMinPassed = componentShortfalls.length === 0;
+    let componentReviewStatus = 'not_required';
+
+    if (finalScore >= passingScore && !componentMinPassed) {
+        if (m.componentReviewStatus === 'condoned_pass') {
+            componentReviewStatus = 'condoned_pass';
+        } else if (m.componentReviewStatus === 'failed_enforced') {
+            componentReviewStatus = 'failed_enforced';
+            grade = 'FF';
+            gradePoint = 0;
+            status = 'FAIL';
+        } else {
+            componentReviewStatus = 'pending_review';
+        }
+    }
+
+    // 6. Internal Failure Classification for Subsystems 2 & 3 (Concealed from Candidate Result UI)
+    let failResolutionType = 'NONE';
+    let reevaluationEligible = false;
+    if (status === 'FAIL') {
+        if (!isTheory) {
+            failResolutionType = 'REPEAT_COURSE';
+            reevaluationEligible = false;
+        } else {
+            const repeatEseBenchmark = truncateToTwoDigits(0.70 * eseMaxWeight); // 35 out of 50 for default theory ESE
+            const projectedWith70Ese = roundUpToTwoDecimals(cappedTa + scaledMst + repeatEseBenchmark);
+            if (projectedWith70Ese >= passingScore) {
+                failResolutionType = 'ELIGIBLE_REPEAT_ESE';
+                reevaluationEligible = true;
+            } else {
+                failResolutionType = 'REPEAT_COURSE';
+                reevaluationEligible = false;
+            }
+        }
+    }
 
     return {
         ...m,
-        // Preserve legacy and computed fields with truncated values up to 2 decimal places
+        credits,
+        // Preserve legacy and computed fields with rounded/truncated values up to 2 decimal places
         taAssignment: truncateToTwoDigits(scaledAssignment),
         taClassTest: truncateToTwoDigits(scaledClassTest),
         taQuiz: truncateToTwoDigits(scaledQuiz),
@@ -727,13 +858,19 @@ function calculateMarksLedgerEntry(m, type) {
         taLabQuiz: truncateToTwoDigits(scaledLabQuiz),
         taProject: truncateToTwoDigits(isTheory ? scaledProject : scaledLabProject),
 
-        totalTa: truncateToTwoDigits(totalTa),
+        totalTa: cappedTa,
         scaledMst: truncateToTwoDigits(scaledMst),
         scaledEse: truncateToTwoDigits(scaledEse),
+        rawFinalScore,
         finalScore,
         grade,
         gradePoint,
-        status
+        status,
+        componentMinPassed,
+        componentShortfalls,
+        componentReviewStatus,
+        failResolutionType,
+        reevaluationEligible
     };
 }
 
@@ -747,5 +884,9 @@ module.exports = {
     buildSubmissionMap,
     findSubmissionForStudent,
     findCounterfoilForStudent,
+    roundUpToTwoDecimals,
+    applyBoundaryRounding,
+    getGradeFromScore,
+    calculateSemesterAndCumulativeGpa,
     calculateMarksLedgerEntry
 };
