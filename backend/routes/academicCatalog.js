@@ -27,7 +27,8 @@ const {
     listTranscriptsArchive,
     listRepeatAssignments,
     linkOperationalCandidateToArchive,
-    getCoursesForCandidate
+    getCoursesForCandidate,
+    findOperationalCandidateForUser
 } = require('../services/academicArchiveService');
 
 // =========================================================================
@@ -49,15 +50,8 @@ router.get('/active', requireAuth, async (req, res) => {
         const requestedSem = req.query.semesterCode ? String(req.query.semesterCode).trim() : null;
         const activeSemesterCode = requestedSem || (await getActiveSemesterCode());
 
-        if (req.user?.role === 'candidate') {
-            let cand = null;
-            if (dbState.useMongo) {
-                cand = await CandidateModel.findById(req.user.id).lean() ||
-                    await CandidateModel.findOne({ studentId: req.user.studentId }).lean();
-            } else {
-                const db = getJSONData();
-                cand = (db.candidates || []).find(c => String(c._id || c.id) === String(req.user.id) || String(c.studentId) === String(req.user.studentId));
-            }
+        if (['student', 'candidate'].includes(String(req.user?.role || '').toLowerCase())) {
+            const cand = await findOperationalCandidateForUser(req.user);
             const courses = await getCoursesForCandidate(cand, activeSemesterCode);
             return res.json({ success: true, activeSemesterCode, courses });
         }

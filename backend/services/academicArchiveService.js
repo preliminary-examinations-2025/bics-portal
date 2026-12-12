@@ -474,6 +474,37 @@ async function updateRepeatAssignmentRecord(filter, updates) {
     return null;
 }
 
+async function findOperationalCandidateForUser(reqUser) {
+    if (!reqUser || !['student', 'candidate'].includes(String(reqUser.role || '').toLowerCase())) {
+        return null;
+    }
+    const uid = reqUser.id || reqUser._id || '';
+    const sid = reqUser.studentId || '';
+    const uname = reqUser.username || '';
+
+    if (dbState.useMongo) {
+        const mongoose = require('mongoose');
+        if (uid && mongoose.Types.ObjectId.isValid(String(uid))) {
+            const byId = await CandidateModel.findById(uid).lean();
+            if (byId) return byId;
+        }
+        const orClauses = [];
+        if (sid) orClauses.push({ studentId: sid });
+        if (uname) orClauses.push({ username: uname });
+        if (orClauses.length > 0) {
+            return await CandidateModel.findOne({ $or: orClauses }).lean();
+        }
+        return null;
+    }
+
+    const db = getJSONData();
+    return (db.candidates || []).find(c =>
+        (uid && String(c._id || c.id) === String(uid)) ||
+        (sid && String(c.studentId) === String(sid)) ||
+        (uname && String(c.username) === String(uname))
+    ) || null;
+}
+
 module.exports = {
     useArchiveMongoDb,
     normalizeCourseDoc,
@@ -493,5 +524,6 @@ module.exports = {
     generateTranscriptRefId,
     listReEseRegistrations,
     upsertReEseRegistration,
-    updateRepeatAssignmentRecord
+    updateRepeatAssignmentRecord,
+    findOperationalCandidateForUser
 };

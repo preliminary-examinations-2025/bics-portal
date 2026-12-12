@@ -162,7 +162,8 @@ async function runTests() {
         dbConfig.saveJSONData(db);
 
         const adminUser = { username: 'admin', role: 'admin', id: 'adm1' };
-        const candUser = { id: 'c1', role: 'candidate', studentId: '2026101' };
+        // Portal /api/login issues role: 'student' tokens (not just 'candidate')
+        const candUser = { id: 'c1', role: 'student', studentId: '2026101', username: 'stu_re_ese' };
 
         const snapRes = makeRes();
         await approveSnap({ user: adminUser, body: { semesterCode: 'SEM-1' } }, snapRes);

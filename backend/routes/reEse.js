@@ -34,7 +34,8 @@ const {
     listRepeatAssignments,
     listReEseRegistrations,
     upsertReEseRegistration,
-    updateRepeatAssignmentRecord
+    updateRepeatAssignmentRecord,
+    findOperationalCandidateForUser
 } = require('../services/academicArchiveService');
 const { generateReEseAdmitCardPdfBuffer } = require('../services/pdf/reEseAdmitCardPdf');
 
@@ -105,16 +106,7 @@ async function saveBatchDoc(doc) {
 }
 
 async function findCandidateFromReq(req) {
-    if (req.user?.role !== 'candidate') return null;
-    if (dbState.useMongo) {
-        return (await CandidateModel.findById(req.user.id).lean()) ||
-            (await CandidateModel.findOne({ studentId: req.user.studentId }).lean());
-    }
-    const db = getJSONData();
-    return (db.candidates || []).find(c =>
-        String(c._id || c.id) === String(req.user.id) ||
-        String(c.studentId) === String(req.user.studentId)
-    ) || null;
+    return await findOperationalCandidateForUser(req.user);
 }
 
 function generateRegistrationRefId(semCode = 'SEM-1') {

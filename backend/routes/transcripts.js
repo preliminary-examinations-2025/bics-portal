@@ -16,7 +16,8 @@ const {
     listSemesters,
     listReEseRegistrations,
     listRepeatAssignments,
-    getActiveSemesterCode
+    getActiveSemesterCode,
+    findOperationalCandidateForUser
 } = require('../services/academicArchiveService');
 const { generateSemesterTranscriptPdfBuffer } = require('../services/pdf/transcriptPdf');
 
@@ -99,16 +100,7 @@ router.get('/my', requireAuth, async (req, res) => {
             });
         }
 
-        let cand = null;
-        if (req.user?.role === 'candidate') {
-            if (dbState.useMongo) {
-                cand = await CandidateModel.findById(req.user.id).lean() ||
-                    await CandidateModel.findOne({ studentId: req.user.studentId }).lean();
-            } else {
-                const db = getJSONData();
-                cand = (db.candidates || []).find(c => String(c._id || c.id) === String(req.user.id) || String(c.studentId) === String(req.user.studentId));
-            }
-        }
+        const cand = await findOperationalCandidateForUser(req.user);
 
         const permKey = cand ? await resolvePermanentStudentKey(cand) : String(req.user?.studentId || '').trim().toUpperCase();
         const transcript = permKey ? await getTranscriptByKey(permKey) : null;
@@ -185,14 +177,7 @@ router.get('/my/pdf', requireAuth, async (req, res) => {
             return res.status(403).json({ error: 'Transcripts have not been enabled for download by Admin yet.' });
         }
 
-        let cand = null;
-        if (dbState.useMongo) {
-            cand = await CandidateModel.findById(req.user.id).lean() ||
-                await CandidateModel.findOne({ studentId: req.user.studentId }).lean();
-        } else {
-            const db = getJSONData();
-            cand = (db.candidates || []).find(c => String(c._id || c.id) === String(req.user.id) || String(c.studentId) === String(req.user.studentId));
-        }
+        const cand = await findOperationalCandidateForUser(req.user);
         const permKey = cand ? await resolvePermanentStudentKey(cand) : String(req.user?.studentId || '').trim().toUpperCase();
         const transcript = permKey ? await getTranscriptByKey(permKey) : null;
 

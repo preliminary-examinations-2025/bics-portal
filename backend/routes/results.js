@@ -35,7 +35,8 @@ const {
     resolvePermanentStudentKey,
     getTranscriptByKey,
     upsertTranscriptRecord,
-    listTranscriptsArchive
+    listTranscriptsArchive,
+    findOperationalCandidateForUser
 } = require('../services/academicArchiveService');
 
 const RESULT_HMAC_SECRET = process.env.JWT_SECRET || 'bics_results_integrity_secret_2026';
@@ -854,16 +855,7 @@ router.get('/my', requireAuth, async (req, res) => {
         let batch = await getBatchByKey(activeSem);
         const nowMs = Date.now();
 
-        let cand = null;
-        if (req.user?.role === 'candidate') {
-            if (dbState.useMongo) {
-                cand = await CandidateModel.findById(req.user.id).lean() ||
-                    await CandidateModel.findOne({ studentId: req.user.studentId }).lean();
-            } else {
-                const db = getJSONData();
-                cand = (db.candidates || []).find(c => String(c._id || c.id) === String(req.user.id) || String(c.studentId) === String(req.user.studentId));
-            }
-        }
+        const cand = await findOperationalCandidateForUser(req.user);
 
         const permKey = cand ? await resolvePermanentStudentKey(cand) : String(req.user?.studentId || '').trim().toUpperCase();
         const transcript = permKey ? await getTranscriptByKey(permKey) : null;
