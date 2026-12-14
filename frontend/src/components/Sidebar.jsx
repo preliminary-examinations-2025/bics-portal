@@ -380,12 +380,12 @@ export default function Sidebar({
                   onClick={() => { setView('results'); setIsMobileSidebarOpen(false); }}
                 >
                   <Award size={14} style={{ flexShrink: 0, color: '#3b5998' }} />
-                  <span>Grades &amp; Results</span>
+                  <span>Grades</span>
                   {systemConfig?.resultsStatus === 'published' && (
-                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 5px', borderRadius: '8px', backgroundColor: '#dcfce7', color: '#166534', fontWeight: 'bold' }}>Live</span>
+                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 6px', borderRadius: '8px', backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>Live</span>
                   )}
                   {systemConfig?.resultsStatus === 'scheduled' && (
-                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 5px', borderRadius: '8px', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 'bold' }}>Soon</span>
+                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 6px', borderRadius: '8px', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', fontWeight: 'bold' }}>Soon</span>
                   )}
                 </button>
                 <button 
@@ -396,7 +396,7 @@ export default function Sidebar({
                   <Scroll size={14} style={{ flexShrink: 0, color: '#3b5998' }} />
                   <span>Transcripts</span>
                   {systemConfig?.transcriptsPortalActive && (
-                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 5px', borderRadius: '8px', backgroundColor: '#dcfce7', color: '#166534', fontWeight: 'bold' }}>Ready</span>
+                    <span style={{ marginLeft: 'auto', fontSize: '6.5pt', padding: '1px 6px', borderRadius: '8px', backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', fontWeight: 'bold' }}>Apply</span>
                   )}
                 </button>
                 <button 

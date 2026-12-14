@@ -788,19 +788,19 @@ function PortalApp() {
       return;
     }
 
+    if (location.pathname.includes('/verify-transcript/')) {
+      return;
+    }
+
     // 1. Strictly strip ?v= query parameter if user is on any non-lectures route
     if (location.pathname !== '/coursework/lectures' && location.pathname !== '/main/coursework/lectures') {
-      if (location.search && location.search.includes('v=')) {
+      if (location.search && new URLSearchParams(location.search).has('v')) {
         navigate(location.pathname, { replace: true });
       }
     }
     // 2. Automatically rewrite shortcut /lectures to /coursework/lectures
     if (location.pathname === '/lectures' || location.pathname === '/main/lectures') {
       navigate('/coursework/lectures' + location.search, { replace: true });
-      return;
-    }
-
-    if (location.pathname.includes('/verify-transcript/')) {
       return;
     }
 
@@ -954,7 +954,9 @@ function PortalApp() {
         localStorage.removeItem('bics_redirect_url');
       } catch (e) {}
       setViewState('login');
-      navigate('/login', { replace: true });
+      if (!window.location.pathname.includes('/verify-transcript/')) {
+        navigate('/login', { replace: true });
+      }
     };
 
     const handleMessage = (e) => {
@@ -1089,7 +1091,9 @@ function PortalApp() {
         setUser(null);
         setStudentProfile(null);
         setViewState('login');
-        navigate('/login', { replace: true });
+        if (!window.location.pathname.includes('/verify-transcript/')) {
+          navigate('/login', { replace: true });
+        }
         return;
       }
 
@@ -1114,7 +1118,9 @@ function PortalApp() {
         setUser(null);
         setStudentProfile(null);
         setViewState('login');
-        navigate('/login', { replace: true });
+        if (!window.location.pathname.includes('/verify-transcript/')) {
+          navigate('/login', { replace: true });
+        }
         return;
       }
 
@@ -3319,7 +3325,9 @@ int main() {
       setStudentTickets([]);
       setLedgerQrData(null);
       setViewState('login');
-      navigate('/login', { replace: true });
+      if (!window.location.pathname.includes('/verify-transcript/')) {
+        navigate('/login', { replace: true });
+      }
     };
     window.addEventListener('bics_auth_expired', handleAuthExpired);
     return () => window.removeEventListener('bics_auth_expired', handleAuthExpired);

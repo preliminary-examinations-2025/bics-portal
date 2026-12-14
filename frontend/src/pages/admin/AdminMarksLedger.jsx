@@ -239,6 +239,7 @@ export default function AdminMarksLedger() {
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [linkingTarget, setLinkingTarget] = useState(null);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [isRefreshingData, setIsRefreshingData] = useState(false);
@@ -315,6 +316,7 @@ export default function AdminMarksLedger() {
       const data = await res.json();
       if (data && data.studentMarks) {
         setLedgerData(data);
+        setHasUnsavedChanges(false);
         const lIds = data.linkedOnlineTestIds || {};
         setSelectedTestIds({
           mstQuiz1: lIds.mstQuiz1 || '',
@@ -407,6 +409,7 @@ export default function AdminMarksLedger() {
   const handleGranularMarksChange = (studentId, path, val) => {
     if (ledgerData?.isLocked) return;
 
+    setHasUnsavedChanges(true);
     setLedgerData(prev => {
       if (!prev) return prev;
       const updatedMarks = prev.studentMarks.map(sm => {
@@ -484,6 +487,10 @@ export default function AdminMarksLedger() {
       });
       const data = await res.json();
       if (data.success) {
+        setHasUnsavedChanges(false);
+        if (Array.isArray(data.studentMarks)) {
+          setLedgerData(prev => prev ? ({ ...prev, studentMarks: data.studentMarks }) : prev);
+        }
         setMessage({ type: 'success', text: `Successfully saved marks ledger for ${selectedCourseCode}.` });
         fetchCourses();
         fetchMasterTranscripts();
@@ -553,17 +560,32 @@ export default function AdminMarksLedger() {
     }
   };
 
-  // Toggle Lock State
+  // Toggle Lock State (persists current unsaved sheet edits atomically when locking)
   const toggleLock = async () => {
     try {
+      const payload = !ledgerData?.isLocked && ledgerData ? {
+        linkedOnlineTestIds: selectedTestIds,
+        linkedMstOnlineTestId: selectedTestIds.mstOnline,
+        linkedEseOnlineTestId: selectedTestIds.eseOnline,
+        configuredKataContests: ledgerData.configuredKataContests || customKataContests,
+        studentMarks: ledgerData.studentMarks
+      } : {};
       const res = await fetch(`${API_BASE}/admin/marks-ledger/toggle-lock/${selectedCourseCode}`, {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (data.success) {
-        setLedgerData(prev => prev ? ({ ...prev, isLocked: data.isLocked }) : prev);
+        setHasUnsavedChanges(false);
+        setLedgerData(prev => prev ? ({
+          ...prev,
+          isLocked: data.isLocked,
+          ...(Array.isArray(data.studentMarks) ? { studentMarks: data.studentMarks } : {})
+        }) : prev);
         setMessage({ type: 'success', text: data.message });
         fetchCourses();
+        fetchMasterTranscripts();
       } else {
         setMessage({ type: 'danger', text: data.error || "Failed to toggle lock status." });
       }
@@ -758,24 +780,17 @@ export default function AdminMarksLedger() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Header Card */}
       <div className="cf-card" style={{ borderColor: '#b9c9fe' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h2 style={{ fontSize: '13.5pt', color: '#2c4273', margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 'bold' }}>
-              <GraduationCap size={20} style={{ color: '#3b5998' }} /> Academic Course Marks Ledger &amp; Evaluation System
-            </h2>
-            <div style={{ fontSize: '8.5pt', color: '#64748b' }}>
-              Granular grading distribution, universal online test linking, and Kata 6-contest sync with two-digit truncated scaling.
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="cf-card-title">
+          <GraduationCap size={16} style={{ color: '#3b5998' }} />
+          <span>Academic Course Marks Ledger &amp; Evaluation System</span>
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <button
               type="button"
               onClick={handleRefreshData}
               disabled={isRefreshingData}
               style={{
-                fontSize: '8.5pt',
-                padding: '5px 12px',
+                fontSize: '8pt',
+                padding: '3px 10px',
                 fontWeight: '500',
                 borderRadius: '4px',
                 display: 'inline-flex',
@@ -787,7 +802,7 @@ export default function AdminMarksLedger() {
                 cursor: isRefreshingData ? 'default' : 'pointer'
               }}
             >
-              <RefreshCw size={13} className={isRefreshingData ? 'spin-smooth' : ''} style={{ color: '#3b5998' }} />
+              <RefreshCw size={12} className={isRefreshingData ? 'spin-smooth' : ''} style={{ color: '#3b5998' }} />
               <span>{isRefreshingData ? 'Refreshing...' : 'Refresh'}</span>
             </button>
 
@@ -795,8 +810,8 @@ export default function AdminMarksLedger() {
               type="button"
               onClick={toggleLock}
               style={{
-                fontSize: '8.5pt',
-                padding: '5px 12px',
+                fontSize: '8pt',
+                padding: '3px 10px',
                 fontWeight: '500',
                 borderRadius: '4px',
                 display: 'inline-flex',
@@ -808,17 +823,31 @@ export default function AdminMarksLedger() {
                 cursor: 'pointer'
               }}
             >
-              {ledgerData?.isLocked ? <Lock size={13} /> : <Unlock size={13} />}
+              {ledgerData?.isLocked ? <Lock size={12} /> : <Unlock size={12} />}
               <span>{ledgerData?.isLocked ? 'Sheet Locked' : 'Lock Sheet'}</span>
             </button>
+
+            {hasUnsavedChanges && !ledgerData?.isLocked && (
+              <span style={{
+                fontSize: '7.5pt',
+                padding: '2px 8px',
+                borderRadius: '4px',
+                backgroundColor: '#fffbeb',
+                color: '#b45309',
+                border: '1px solid #fde68a',
+                fontWeight: 'bold'
+              }}>
+                ● Unsaved Changes
+              </span>
+            )}
 
             <button
               type="button"
               onClick={saveLedger}
               disabled={saving || ledgerData?.isLocked}
               style={{
-                fontSize: '8.5pt',
-                padding: '5px 14px',
+                fontSize: '8pt',
+                padding: '3px 12px',
                 fontWeight: '500',
                 borderRadius: '4px',
                 display: 'inline-flex',
@@ -830,10 +859,13 @@ export default function AdminMarksLedger() {
                 cursor: (saving || ledgerData?.isLocked) ? 'not-allowed' : 'pointer'
               }}
             >
-              <Save size={13} style={{ color: (saving || ledgerData?.isLocked) ? '#94a3b8' : '#3b5998' }} />
+              <Save size={12} style={{ color: (saving || ledgerData?.isLocked) ? '#94a3b8' : '#3b5998' }} />
               <span>{saving ? 'Saving...' : 'Save All Changes'}</span>
             </button>
           </div>
+        </div>
+        <div style={{ fontSize: '8.5pt', color: '#64748b' }}>
+          Granular grading distribution, universal online test linking, and Kata 6-contest sync with two-digit truncated scaling.
         </div>
 
         {message.text && (

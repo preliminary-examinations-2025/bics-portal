@@ -6,7 +6,8 @@ const EMAIL_TYPES = [
     'eirf_filing',
     'eirf_approved',
     'eirf_rejected',
-    'otrf_sent'
+    'otrf_sent',
+    'transcript_sent'
 ];
 
 const EMAIL_STATUSES = [

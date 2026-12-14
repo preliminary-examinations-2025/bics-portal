@@ -250,6 +250,40 @@ const ArchiveCourseRepeatAssignmentModel = archiveConnection.model('ArchiveCours
 const ArchiveResultBatchModel = archiveConnection.model('ArchiveResultBatch', ArchiveResultBatchSchema, 'archive_result_batches');
 const ArchiveReEseRegistrationModel = archiveConnection.model('ArchiveReEseRegistration', ArchiveReEseRegistrationSchema, 'archive_re_ese_registrations');
 
+// 6. Persistent Student Transcript Application & Admin Approval/Dispatch Ledger
+const ArchiveTranscriptRequestSchema = new mongoose.Schema({
+    requestRefId: { type: String, required: true, unique: true },
+    permanentStudentKey: { type: String, required: true, index: true },
+    studentId: { type: String, required: true },
+    rollNo: { type: String, default: '' },
+    candidateName: { type: String, required: true },
+    recipientEmail: { type: String, required: true },
+    semesterCode: { type: String, required: true },
+    academicTerm: { type: String, default: '' },
+    purpose: { type: String, required: true, default: 'Official Personal Record' },
+    purposeDetails: { type: String, default: '' },
+    recipientInstitution: { type: String, default: '' },
+    remarks: { type: String, default: '' },
+    declarationAccepted: { type: Boolean, default: true },
+    status: {
+        type: String,
+        enum: ['pending', 'approved_dispatched', 'rejected', 'dispatch_failed'],
+        default: 'pending',
+        index: true
+    },
+    requestedAt: { type: Date, default: Date.now },
+    reviewedBy: { type: String, default: '' },
+    reviewedAt: Date,
+    reviewNote: { type: String, default: '' },
+    dispatchedAt: Date,
+    emailLogId: { type: String, default: '' },
+    transcriptRefId: { type: String, default: '' },
+    transcriptRevisionAtDispatch: { type: Number, default: 1 }
+}, { versionKey: false, timestamps: true });
+ArchiveTranscriptRequestSchema.index({ permanentStudentKey: 1, semesterCode: 1, requestedAt: -1 });
+
+const ArchiveTranscriptRequestModel = archiveConnection.model('ArchiveTranscriptRequest', ArchiveTranscriptRequestSchema, 'archive_transcript_requests');
+
 module.exports = {
     ArchiveSemesterSchema,
     ArchiveSemesterModel,
@@ -263,5 +297,7 @@ module.exports = {
     ArchiveResultBatchModel,
     ArchiveReEseCourseSchema,
     ArchiveReEseRegistrationSchema,
-    ArchiveReEseRegistrationModel
+    ArchiveReEseRegistrationModel,
+    ArchiveTranscriptRequestSchema,
+    ArchiveTranscriptRequestModel
 };

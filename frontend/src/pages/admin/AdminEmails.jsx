@@ -10,7 +10,8 @@ const EMAIL_TYPE_META = {
   eirf_filing: { label: 'EIRF Filing', bg: '#fffbeb', color: '#b45309', border: '#fde68a' },
   eirf_approved: { label: 'EIRF Approved', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0' },
   eirf_rejected: { label: 'EIRF Rejected', bg: '#fef2f2', color: '#b91c1c', border: '#fecaca' },
-  otrf_sent: { label: 'OTRF Report', bg: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' }
+  otrf_sent: { label: 'OTRF Report', bg: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' },
+  transcript_sent: { label: 'Transcript Sent', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' }
 };
 
 function formatIstTimestamp(val) {

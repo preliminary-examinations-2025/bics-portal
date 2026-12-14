@@ -533,9 +533,20 @@ function drawBwFooter(doc, currentPage, totalPages, docLabel = 'Official Examina
        .text(`Page ${currentPage} of ${totalPages}`, startX + pageWidth - 95, y + 6, { width: 95, align: 'right' });
 }
 
+function resolvePortalBaseUrl(overrideUrl = '') {
+    const cleanOverride = String(overrideUrl || '').trim();
+    if (cleanOverride && /^https?:\/\//i.test(cleanOverride)) {
+        return cleanOverride.replace(/\/+$/, '');
+    }
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER) || Boolean(process.env.VERCEL);
+    const defaultPortalUrl = isProd ? 'https://bicsportal.netlify.app' : 'http://localhost:5173';
+    return (process.env.PORTAL_URL || process.env.DASHBOARD_URL || process.env.FRONTEND_URL || defaultPortalUrl).replace(/\/+$/, '');
+}
+
 module.exports = {
     FONT_FILES,
     registerPdfFonts,
+    resolvePortalBaseUrl,
     resolveExamTypeLabel,
     safeText,
     formatISTDate,

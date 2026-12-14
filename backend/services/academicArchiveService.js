@@ -13,6 +13,7 @@ const {
     ArchiveCourseRepeatAssignmentModel,
     ArchiveResultBatchModel,
     ArchiveReEseRegistrationModel,
+    ArchiveTranscriptRequestModel,
     ConfigModel,
     CandidateModel
 } = require('../models');
@@ -505,6 +506,87 @@ async function findOperationalCandidateForUser(reqUser) {
     ) || null;
 }
 
+function generateTranscriptRequestRefId(studentId = '') {
+    const clean = String(studentId || 'STD').replace(/[^A-Z0-9]/gi, '').slice(-6).toUpperCase() || 'STD';
+    const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+    return `TRQ-2026-${clean}-${rand}`;
+}
+
+async function listTranscriptRequests(filter = {}) {
+    if (useArchiveMongoDb()) {
+        const q = {};
+        if (filter.permanentStudentKey) q.permanentStudentKey = String(filter.permanentStudentKey).trim().toUpperCase();
+        if (filter.semesterCode) q.semesterCode = String(filter.semesterCode).trim().toUpperCase();
+        if (filter.status) q.status = String(filter.status).trim();
+        return await ArchiveTranscriptRequestModel.find(q).sort({ requestedAt: -1, createdAt: -1 }).lean();
+    }
+    const arch = getArchiveJSONData();
+    return (arch.transcriptRequests || [])
+        .filter(r => {
+            if (filter.permanentStudentKey && String(r.permanentStudentKey).toUpperCase() !== String(filter.permanentStudentKey).trim().toUpperCase()) return false;
+            if (filter.semesterCode && String(r.semesterCode).toUpperCase() !== String(filter.semesterCode).trim().toUpperCase()) return false;
+            if (filter.status && String(r.status) !== String(filter.status).trim()) return false;
+            return true;
+        })
+        .sort((a, b) => new Date(b.requestedAt || b.createdAt || 0) - new Date(a.requestedAt || a.createdAt || 0));
+}
+
+async function getTranscriptRequestByRef(requestRefId) {
+    const ref = String(requestRefId || '').trim().toUpperCase();
+    if (!ref) return null;
+    if (useArchiveMongoDb()) {
+        return await ArchiveTranscriptRequestModel.findOne({ requestRefId: ref }).lean();
+    }
+    const arch = getArchiveJSONData();
+    return (arch.transcriptRequests || []).find(r => String(r.requestRefId || '').toUpperCase() === ref) || null;
+}
+
+async function createTranscriptRequest(doc) {
+    const key = String(doc.permanentStudentKey || '').trim().toUpperCase();
+    const sem = String(doc.semesterCode || '').trim().toUpperCase();
+    const refId = String(doc.requestRefId || generateTranscriptRequestRefId(doc.studentId || key)).trim().toUpperCase();
+    if (!key || !sem) throw new Error('permanentStudentKey and semesterCode are required');
+
+    const payload = {
+        ...doc,
+        requestRefId: refId,
+        permanentStudentKey: key,
+        semesterCode: sem,
+        status: doc.status || 'pending',
+        requestedAt: doc.requestedAt || new Date()
+    };
+
+    if (useArchiveMongoDb()) {
+        const created = await ArchiveTranscriptRequestModel.create(payload);
+        return created.toObject();
+    }
+    const arch = getArchiveJSONData();
+    arch.transcriptRequests = arch.transcriptRequests || [];
+    const saved = { ...payload, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    arch.transcriptRequests.push(saved);
+    saveArchiveJSONData(arch);
+    return saved;
+}
+
+async function updateTranscriptRequest(requestRefId, updates) {
+    const ref = String(requestRefId || '').trim().toUpperCase();
+    if (!ref) return null;
+    if (useArchiveMongoDb()) {
+        return await ArchiveTranscriptRequestModel.findOneAndUpdate(
+            { requestRefId: ref },
+            { $set: updates },
+            { new: true }
+        ).lean();
+    }
+    const arch = getArchiveJSONData();
+    arch.transcriptRequests = arch.transcriptRequests || [];
+    const idx = arch.transcriptRequests.findIndex(r => String(r.requestRefId || '').toUpperCase() === ref);
+    if (idx === -1) return null;
+    arch.transcriptRequests[idx] = { ...arch.transcriptRequests[idx], ...updates, updatedAt: new Date().toISOString() };
+    saveArchiveJSONData(arch);
+    return arch.transcriptRequests[idx];
+}
+
 module.exports = {
     useArchiveMongoDb,
     normalizeCourseDoc,
@@ -525,5 +607,10 @@ module.exports = {
     listReEseRegistrations,
     upsertReEseRegistration,
     updateRepeatAssignmentRecord,
-    findOperationalCandidateForUser
+    findOperationalCandidateForUser,
+    generateTranscriptRequestRefId,
+    listTranscriptRequests,
+    getTranscriptRequestByRef,
+    createTranscriptRequest,
+    updateTranscriptRequest
 };

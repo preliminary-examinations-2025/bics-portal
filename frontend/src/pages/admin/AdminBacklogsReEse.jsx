@@ -212,11 +212,10 @@ export default function AdminBacklogsReEse() {
 
   return (
     <div className="cf-card">
-      <div className="cf-card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-          <RotateCcw size={16} color="#002147" /> Backlogs &amp; Supplementary Re-ESE Control
-        </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div className="cf-card-title">
+        <RotateCcw size={16} color="#002147" />
+        <span>Backlogs &amp; Supplementary Re-ESE Control</span>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <select
             className="cf-input"
             value={selectedSem}

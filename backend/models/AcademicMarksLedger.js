@@ -90,13 +90,13 @@ const AcademicMarksLedgerSchema = new mongoose.Schema({
         
         // MST Components
         mstWritten: { type: Number, default: 0 },
-        mstWrittenStatus: { type: String, enum: ['approved', 'pending_approval', 'manual'], default: 'manual' },
+        mstWrittenStatus: { type: String, enum: ['approved', 'pending_approval', 'manual', 'rejected'], default: 'manual' },
         mstOnline: { type: Number, default: 0 },
         mstViva: { type: Number, default: 0 },
         
         // ESE Components
         eseWritten: { type: Number, default: 0 },
-        eseWrittenStatus: { type: String, enum: ['approved', 'pending_approval', 'manual'], default: 'manual' },
+        eseWrittenStatus: { type: String, enum: ['approved', 'pending_approval', 'manual', 'rejected'], default: 'manual' },
         eseOnline: { type: Number, default: 0 },
         eseExperiment: { type: Number, default: 0 },
         eseViva: { type: Number, default: 0 },

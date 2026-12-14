@@ -97,7 +97,8 @@ async function runTests() {
             studentTranscripts: [],
             repeatAssignments: [],
             resultBatches: [],
-            reEseRegistrations: []
+            reEseRegistrations: [],
+            transcriptRequests: []
         });
 
         const {
@@ -136,7 +137,7 @@ async function runTests() {
 
         const db = dbConfig.getJSONData();
         db.candidates = [
-            { _id: 'c1', id: 'c1', studentId: '2026101', username: 'stu_re_ese', name: 'Sana Khan', eligible: true, registrationData: { preferredName: 'Sana Khan', rollNo: '2026101' } }
+            { _id: 'c1', id: 'c1', studentId: '2026101', username: 'stu_re_ese', name: 'Sana Khan', eligible: true, registrationData: { preferredName: 'Sana Khan', rollNo: '2026101', personalEmail: 'sana.khan@example.com' } }
         ];
         db.tests = [
             { _id: 'tLab1', title: 'Lab Exam', courseCode: 'R526CS02L', verificationStatus: 'closed', isPublished: true, isArchived: false }
@@ -171,21 +172,31 @@ async function runTests() {
         await publishNow({ user: adminUser, body: { semesterCode: 'SEM-1' } }, makeRes());
 
         // -----------------------------------------------------------------
-        // SECTION 3: Transcripts Release Gate, Single-Page PDF & QR Verify
+        // SECTION 3: Transcript Application Gate, Approval -> Email PDF & QR Verify
         // -----------------------------------------------------------------
         const transcriptsRouter = require('../routes/transcripts');
         const getMyTranscript = getRouteHandler(transcriptsRouter, 'get', '/my');
+        const postRequestTranscript = getRouteHandler(transcriptsRouter, 'post', '/request');
         const getMyTranscriptPdf = getRouteHandler(transcriptsRouter, 'get', '/my/pdf');
+        const getAdminTranscriptPdf = getRouteHandler(transcriptsRouter, 'get', '/:permanentStudentKey/pdf');
+        const postApproveReq = getRouteHandler(transcriptsRouter, 'post', '/requests/:requestRefId/approve');
+        const postRejectReq = getRouteHandler(transcriptsRouter, 'post', '/requests/:requestRefId/reject');
         const verifyTranscript = getRouteHandler(transcriptsRouter, 'get', '/verify/:transcriptRefId');
         const getTranscriptOverview = getRouteHandler(transcriptsRouter, 'get', '/overview');
         const setTranscriptSettings = getRouteHandler(transcriptsRouter, 'post', '/settings');
         const setTranscriptHold = getRouteHandler(transcriptsRouter, 'post', '/hold');
 
-        // Locked initially until admin toggles ON
+        // Application window locked initially until admin opens it
         const resTrLocked = makeRes();
         await getMyTranscript({ user: candUser, query: {} }, resTrLocked);
         assert.strictEqual(resTrLocked.body.available, false);
+        assert.strictEqual(resTrLocked.body.applicationOpen, false);
         assert.strictEqual(resTrLocked.body.state, 'not_released');
+
+        // Direct self-service PDF download is strictly disabled (email-only delivery)
+        const resDirectPdf = makeRes();
+        await getMyTranscriptPdf({ user: candUser, query: { semesterCode: 'SEM-1' } }, resDirectPdf);
+        assert.strictEqual(resDirectPdf.statusCode, 403, 'Student direct PDF download must return 403');
 
         // Admin Transcript Vault Overview check
         const resTrOverview = makeRes();
@@ -193,24 +204,73 @@ async function runTests() {
         assert.strictEqual(resTrOverview.statusCode, 200);
         assert.strictEqual(resTrOverview.body.success, true);
 
-        // Release Transcripts by Admin toggle
+        // Open Transcript Application Window by Admin toggle
         await setTranscriptSettings({ user: adminUser, body: { transcriptsPortalActive: true, transcriptIssueMode: 'official' } }, makeRes());
 
         const resTrOpen = makeRes();
         await getMyTranscript({ user: candUser, query: {} }, resTrOpen);
         assert.strictEqual(resTrOpen.body.available, true);
-        assert.strictEqual(resTrOpen.body.semesters.length, 1);
-        const semView = resTrOpen.body.semesters[0];
-        assert.strictEqual(semView.courses.length, 3);
-        // Verify exact Results columns & zero breakup leakage
-        assert.ok(semView.courses[0].srNo === 1 && semView.courses[0].courseCode && semView.courses[0].totalMarks !== undefined && semView.courses[0].grade);
-        assert.strictEqual(semView.courses[0].internalTa, undefined);
+        assert.strictEqual(resTrOpen.body.applicationOpen, true);
+        assert.strictEqual(resTrOpen.body.deliveryMethod, 'email_only');
+        assert.strictEqual(resTrOpen.body.eligibleSemesters.length, 1);
+        assert.strictEqual(resTrOpen.body.eligibleSemesters[0].canApply, true);
+        assert.strictEqual(resTrOpen.body.semesters, undefined, 'Candidate /my must not leak full downloadable grade sheet directly');
 
-        // Single-page Semester PDF generation (must return valid PDF header & 1 page)
+        // Candidate submits Transcript Application
+        const resApply = makeRes();
+        await postRequestTranscript({
+            user: candUser,
+            body: {
+                semesterCode: 'SEM-1',
+                purpose: 'Higher Studies / University Admission',
+                recipientInstitution: 'IIT Bombay',
+                declarationAccepted: true
+            }
+        }, resApply);
+        assert.strictEqual(resApply.statusCode, 200);
+        const firstReqRef = resApply.body.request.requestRefId;
+        assert.strictEqual(resApply.body.request.status, 'pending');
+
+        // Duplicate pending application for same semester blocked with 409
+        const resDupApply = makeRes();
+        await postRequestTranscript({
+            user: candUser,
+            body: { semesterCode: 'SEM-1', purpose: 'Other', declarationAccepted: true }
+        }, resDupApply);
+        assert.strictEqual(resDupApply.statusCode, 409);
+
+        // Admin rejects first application -> portal-only remark, allows clean re-application
+        const resReject = makeRes();
+        await postRejectReq({ user: adminUser, params: { requestRefId: firstReqRef }, body: { reviewNote: 'Specify full purpose' } }, resReject);
+        assert.strictEqual(resReject.statusCode, 200);
+        assert.strictEqual(resReject.body.request.status, 'rejected');
+
+        // Re-apply after rejection & Admin Approve + Email PDF Dispatch
+        const resApply2 = makeRes();
+        await postRequestTranscript({
+            user: candUser,
+            body: { semesterCode: 'SEM-1', purpose: 'Official Personal Record', declarationAccepted: true }
+        }, resApply2);
+        assert.strictEqual(resApply2.statusCode, 200);
+        const secondReqRef = resApply2.body.request.requestRefId;
+
+        const resApprove = makeRes();
+        await postApproveReq({ user: adminUser, params: { requestRefId: secondReqRef }, body: {} }, resApprove);
+        assert.strictEqual(resApprove.statusCode, 200);
+        assert.strictEqual(resApprove.body.request.status, 'approved_dispatched');
+        assert.ok(resApprove.body.emailResult?.success, 'Approved transcript must dispatch email with PDF');
+
+        // Verify EmailLog recorded transcript_sent with PDF attachment
+        const emailDb = dbConfig.getJSONData();
+        const transcriptEmailLog = (emailDb.emailLogs || []).find(l => l.emailType === 'transcript_sent' && l.reportId === secondReqRef);
+        assert.ok(transcriptEmailLog, 'EmailLog must record transcript_sent dispatch');
+        assert.ok(Array.isArray(transcriptEmailLog.attachmentNames) && transcriptEmailLog.attachmentNames[0].endsWith('.pdf'));
+
+        // Admin PDF preview endpoint (Plus Jakarta Sans single-page PDF)
         const resPdf = makeRes();
-        await getMyTranscriptPdf({ user: candUser, query: { semesterCode: 'SEM-1' } }, resPdf);
+        await getAdminTranscriptPdf({ user: adminUser, params: { permanentStudentKey: '2026101' }, query: { semesterCode: 'SEM-1' } }, resPdf);
         assert.strictEqual(resPdf.statusCode, 200);
-        assert.ok(Buffer.isBuffer(resPdf.body) && resPdf.body.slice(0, 5).toString() === '%PDF-', 'Should stream a valid PDF buffer');
+        assert.ok(Buffer.isBuffer(resPdf.body) && resPdf.body.slice(0, 5).toString() === '%PDF-', 'Admin should preview valid single-page PDF buffer');
 
         // Verify public QR endpoint
         const trRefId = resTrOpen.body.transcriptRefId;
@@ -226,7 +286,7 @@ async function runTests() {
         await getMyTranscript({ user: candUser, query: {} }, resTrHeld);
         assert.strictEqual(resTrHeld.body.state, 'withheld');
         await setTranscriptHold({ user: adminUser, body: { studentId: '2026101', transcriptWithheld: false } }, makeRes());
-        console.log('✅ Section 3 Passed: Transcript release gate, single-page PDF + seal/QR, and verify endpoint passed');
+        console.log('✅ Section 3 Passed: Transcript application window, 403 download lock, approval -> email PDF dispatch, Admin PDF preview & QR verify passed');
 
         // -----------------------------------------------------------------
         // SECTION 4: Backlogs / Re-ESE Eligibility, Registration, Marks Update & Sync
@@ -328,11 +388,13 @@ async function runTests() {
         const resTrAfter = makeRes();
         await getMyTranscript({ user: candUser, query: {} }, resTrAfter);
         assert.strictEqual(resTrAfter.body.transcriptRevision, 2);
-        const updatedCs01Row = resTrAfter.body.semesters[0].courses.find(c => c.courseCode === 'R526CS01T');
-        assert.strictEqual(updatedCs01Row.grade, 'AA');
-        assert.strictEqual(updatedCs01Row.totalMarks, 91);
-        assert.strictEqual(updatedCs01Row.isRepeatAttempt, true);
-        assert.strictEqual(resTrAfter.body.semesters[0].summary.sgpa, 4);
+        assert.strictEqual(resTrAfter.body.eligibleSemesters[0].latestRevision, 2);
+
+        const resOverviewAfter = makeRes();
+        await getTranscriptOverview({ user: adminUser, query: {} }, resOverviewAfter);
+        const vaultTr = (resOverviewAfter.body.transcripts || []).find(t => t.studentId === '2026101');
+        assert.strictEqual(vaultTr.transcriptRevision, 2);
+        assert.strictEqual(vaultTr.semesters[0].sgpa, 4);
 
         // Scanning OLD REV=1 QR warns superseded!
         const resVerifyStale = makeRes();

@@ -45,7 +45,7 @@ function hasPdfAttachment(emailType, attachmentNames = []) {
     if (Array.isArray(attachmentNames) && attachmentNames.some(a => /\.pdf$/i.test(String(a)))) {
         return true;
     }
-    return ['eirf_approved', 'eirf_rejected', 'otrf_sent'].includes(emailType);
+    return ['eirf_approved', 'eirf_rejected', 'otrf_sent', 'transcript_sent'].includes(emailType);
 }
 
 function serializeEmailLogEntry(raw, testTitleMap = new Map()) {
@@ -65,7 +65,7 @@ function serializeEmailLogEntry(raw, testTitleMap = new Map()) {
     let targetId = '';
     if (raw.emailType === 'verification_code') {
         targetId = bicsCandId || String(raw.studentId || '');
-    } else if (raw.emailType === 'eirf_approved' || raw.emailType === 'eirf_rejected') {
+    } else if (raw.emailType === 'eirf_approved' || raw.emailType === 'eirf_rejected' || raw.emailType === 'transcript_sent') {
         targetId = raw.reportId || bicsSubId || raw.submissionRefId || '';
     } else {
         targetId = bicsSubId || raw.submissionRefId || '';

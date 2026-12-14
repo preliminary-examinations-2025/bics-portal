@@ -108,20 +108,13 @@ export default function AdminResults({ setView }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* HEADER */}
       <div className="cf-card" style={{ borderColor: '#cbd5e1' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h2 style={{ fontSize: '14pt', color: '#002147', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Award size={19} style={{ color: '#3b5998' }} />
-              <span>Examination Results Verification &amp; Release Control</span>
-            </h2>
-            <p style={{ fontSize: '8.5pt', color: '#475569', margin: '4px 0 0 0' }}>
-              Strict governance workflow: <strong>All ledgers locked &amp; verified → Admin Component Reviews resolved → Freeze Snapshot → Start Results Timer</strong>.
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="cf-card-title">
+          <Award size={16} style={{ color: '#3b5998' }} />
+          <span>Examination Results Verification &amp; Release Control</span>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <select
               className="cf-input"
-              style={{ width: 'auto', margin: 0, fontWeight: 'bold' }}
+              style={{ width: 'auto', margin: 0, fontWeight: 'bold', fontSize: '8pt', padding: '3px 8px' }}
               value={selectedSem}
               onChange={e => { setSelectedSem(e.target.value); loadStatus(e.target.value); }}
             >
@@ -129,12 +122,15 @@ export default function AdminResults({ setView }) {
                 <option key={s.semesterCode} value={s.semesterCode}>{s.title} ({s.semesterCode})</option>
               ))}
             </select>
-            <button type="button" className="cf-btn-secondary" onClick={() => loadStatus(selectedSem)} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '8.5pt' }}>
-              <RefreshCw size={13} className={loading ? 'spin-smooth' : ''} />
+            <button type="button" className="cf-btn-secondary" onClick={() => loadStatus(selectedSem)} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '8pt', padding: '3px 10px' }}>
+              <RefreshCw size={12} className={loading ? 'spin-smooth' : ''} />
               <span>Re-Run Readiness Audit</span>
             </button>
           </div>
         </div>
+        <p style={{ fontSize: '8.5pt', color: '#475569', margin: 0 }}>
+          Strict governance workflow: <strong>All ledgers locked &amp; verified → Admin Component Reviews resolved → Freeze Snapshot → Start Results Timer</strong>.
+        </p>
 
         {notice.text && (
           <div className={`cf-alert ${notice.type === 'error' ? 'cf-alert-error' : 'cf-alert-success'}`} style={{ marginTop: '12px', fontSize: '8.5pt' }}>
@@ -145,15 +141,14 @@ export default function AdminResults({ setView }) {
 
       {/* SECTION 1: READINESS GATE MATRIX */}
       <div className="cf-card" style={{ borderColor: audit?.ready ? '#86efac' : '#fcd34d' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ fontSize: '10.5pt', fontWeight: 'bold', color: '#002147', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {audit?.ready ? <CheckCircle size={17} style={{ color: '#16a34a' }} /> : <AlertTriangle size={17} style={{ color: '#d97706' }} />}
-            <span>Step 1: Course Verification &amp; Linking Readiness Gate</span>
-          </div>
+        <div className="cf-card-title">
+          {audit?.ready ? <CheckCircle size={16} style={{ color: '#16a34a' }} /> : <AlertTriangle size={16} style={{ color: '#d97706' }} />}
+          <span>Step 1: Course Verification &amp; Linking Readiness Gate</span>
           <span style={{
-            padding: '4px 12px',
+            marginLeft: 'auto',
+            padding: '2px 10px',
             borderRadius: '14px',
-            fontSize: '8pt',
+            fontSize: '7.5pt',
             fontWeight: 'bold',
             backgroundColor: audit?.ready ? '#dcfce7' : '#fef3c7',
             color: audit?.ready ? '#166534' : '#92400e',

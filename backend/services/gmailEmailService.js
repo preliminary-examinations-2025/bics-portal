@@ -30,6 +30,7 @@ const {
     resolveOtrfArtifactMeta,
     persistOtrfPdfArtifact
 } = require('./pdf/otrfReportPdf');
+const { generateSemesterTranscriptPdfBuffer } = require('./pdf/transcriptPdf');
 const { toBicsId, resolveToObjectId } = require('../utils/bicsId');
 const { dbState, getJSONData, saveJSONData } = require('../config/db');
 const { logSystemAction } = require('../utils/logger');
@@ -103,9 +104,9 @@ function extractValidCandidateEmail(cand, sub = null) {
 }
 
 function resolvePortalBaseUrl() {
-    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
-    const defaultPortalUrl = isProd ? 'https://bicsportal.netlify.app' : 'http://localhost:5174';
-    return (process.env.PORTAL_URL || process.env.DASHBOARD_URL || process.env.FRONTEND_URL || process.env.BASE_URL || defaultPortalUrl).replace(/\/+$/, '');
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER) || Boolean(process.env.VERCEL);
+    const defaultPortalUrl = isProd ? 'https://bicsportal.netlify.app' : 'http://localhost:5173';
+    return (process.env.PORTAL_URL || process.env.DASHBOARD_URL || process.env.FRONTEND_URL || defaultPortalUrl).replace(/\/+$/, '');
 }
 
 /**
@@ -1842,6 +1843,95 @@ async function dispatchOtrfBatchForClosedTest(testId, options = {}) {
     }
 }
 
+/**
+ * -----------------------------------------------------------------------------
+ * 8. DISPATCH APPROVED ACADEMIC TRANSCRIPT EMAIL (Single-Page PDF Attached)
+ * -----------------------------------------------------------------------------
+ */
+async function sendTranscriptEmail({
+    requestDoc = {},
+    transcript = {},
+    semester = {},
+    issueMode = 'provisional',
+    showReExamBadge = true,
+    recipientEmail = '',
+    triggerSource = 'admin_transcript_approval'
+} = {}) {
+    const requestRefId = String(requestDoc?.requestRefId || '').trim() || `TRQ-${Date.now()}`;
+    return await withEmailClaim(`transcript_request:${requestRefId}`, async () => {
+        const studentId = String(transcript?.studentId || requestDoc?.studentId || 'STD').trim();
+        const candidateName = String(transcript?.candidateName || requestDoc?.candidateName || 'Candidate').trim();
+        const semCode = String(semester?.semesterCode || requestDoc?.semesterCode || 'SEM-1').trim().toUpperCase();
+        const semTitle = String(semester?.academicTerm || requestDoc?.academicTerm || semCode).trim();
+        const transcriptRefId = String(transcript?.transcriptRefId || semester?.resultRefId || `TRN-2026-${studentId}`).trim();
+        const revision = Number(transcript?.transcriptRevision || semester?.revision || 1);
+        const normalizedMode = String(issueMode).toLowerCase() === 'official' ? 'official' : 'provisional';
+
+        const pdfBuffer = await generateSemesterTranscriptPdfBuffer({
+            transcript,
+            semester,
+            issueMode: normalizedMode,
+            showReExamBadge,
+            requestRefId
+        });
+
+        const basePortalUrl = resolvePortalBaseUrl();
+        const verifyUrl = `${basePortalUrl}/verify-transcript/${encodeURIComponent(transcriptRefId)}?sem=${encodeURIComponent(semCode)}&rev=${revision}`;
+        const attachmentName = `BICS_Transcript_${studentId}_${semCode}.pdf`;
+        const issueModeLabel = normalizedMode === 'official' ? 'OFFICIAL ACADEMIC TRANSCRIPT' : 'PROVISIONAL ACADEMIC TRANSCRIPT';
+
+        const subject = `Academic Transcript (${semTitle}) — ${transcriptRefId} | BICS Department of Examination`;
+        const htmlContent = renderEmailTemplate('transcript_sent', {
+            candidate_name: candidateName,
+            student_id: studentId,
+            request_ref_id: requestRefId,
+            transcript_ref_id: transcriptRefId,
+            transcript_revision: String(revision),
+            semester_title: semTitle,
+            issue_mode_label: issueModeLabel,
+            attachment_filename: attachmentName,
+            verify_url: verifyUrl
+        });
+
+        const targetEmail = String(recipientEmail || requestDoc?.recipientEmail || '').trim();
+        const result = await sendGmailRestEmail({
+            to: targetEmail,
+            toName: candidateName,
+            subject,
+            htmlContent,
+            attachments: [{ name: attachmentName, content: pdfBuffer }],
+            tags: ['bics-exam', 'transcript-sent']
+        });
+
+        const logId = await recordEmailLog({
+            emailType: 'transcript_sent',
+            ...result,
+            recipientEmail: targetEmail,
+            recipientName: candidateName,
+            subject,
+            attachmentNames: [attachmentName],
+            triggerSource,
+            purpose: requestDoc?.purpose || 'Official Transcript Delivery',
+            studentId,
+            submissionRefId: transcriptRefId,
+            reportId: requestRefId
+        });
+
+        if (!result.success) {
+            logSystemAction('system', 'EMAIL_DISPATCH_FAILED', `[transcript_sent] Failed for ${requestRefId} (${studentId}): ${result.error || result.reason}`, 'error').catch(() => {});
+        }
+
+        return {
+            ...result,
+            logId,
+            attachmentName,
+            transcriptRefId,
+            transcriptRevision: revision,
+            recipientEmail: targetEmail
+        };
+    });
+}
+
 module.exports = {
     formatISTDate,
     escapeHtml,
@@ -1867,5 +1957,6 @@ module.exports = {
     sendEirfVerdictApprovedEmail,
     sendEirfVerdictRejectedEmail,
     sendOtrfEmail,
-    dispatchOtrfBatchForClosedTest
+    dispatchOtrfBatchForClosedTest,
+    sendTranscriptEmail
 };

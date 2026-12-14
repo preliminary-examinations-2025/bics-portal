@@ -593,7 +593,8 @@ router.post('/save/:courseCode', async (req, res) => {
         return res.json({ 
             success: true, 
             message: `Marks ledger for ${courseCode} saved successfully.`,
-            recordsModified: diff.length
+            recordsModified: diff.length,
+            studentMarks: recalculated
         });
     } catch (e) {
         console.error("Failed to save marks ledger:", e);
@@ -944,13 +945,27 @@ router.post('/config-kata-contests/:courseCode', requireAdmin, async (req, res) 
     }
 });
 
-// 6. Toggle Lock Status
+// 6. Toggle Lock Status (auto-saves provided studentMarks before locking so edits are never lost)
 router.post('/toggle-lock/:courseCode', async (req, res) => {
     const { courseCode } = req.params;
+    const {
+        studentMarks,
+        linkedOnlineTestId,
+        linkedMstOnlineTestId,
+        linkedEseOnlineTestId,
+        linkedOnlineTestIds,
+        configuredKataContests
+    } = req.body || {};
 
     try {
         const courseDef = await resolveCourseDefinition(courseCode);
+        const hasPayloadMarks = Array.isArray(studentMarks);
+        const recalculated = hasPayloadMarks
+            ? studentMarks.map(m => calculateMarksLedgerEntry(m, courseDef))
+            : null;
+
         let isLocked = false;
+        let savedMarks = null;
         if (dbState.useMongo) {
             let ledger = await AcademicMarksLedgerModel.findOne({ courseCode });
             if (!ledger) {
@@ -960,17 +975,33 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
                     courseType: courseDef.type,
                     semesterCode: courseDef.semesterCode || 'SEM-1',
                     credits: courseDef.credits,
+                    linkedOnlineTestId: linkedOnlineTestId || '',
+                    linkedMstOnlineTestId: linkedMstOnlineTestId || '',
+                    linkedEseOnlineTestId: linkedEseOnlineTestId || '',
+                    linkedOnlineTestIds: linkedOnlineTestIds || {},
+                    configuredKataContests: configuredKataContests || getDefaultKataContests(courseDef.code),
+                    studentMarks: recalculated || [],
                     isLocked: true,
                     lockedAt: new Date(),
                     lockedBy: 'admin'
                 });
             } else {
-                ledger.isLocked = !ledger.isLocked;
+                const nextLock = !ledger.isLocked;
+                if (nextLock && recalculated) {
+                    if (linkedOnlineTestId !== undefined) ledger.linkedOnlineTestId = linkedOnlineTestId;
+                    if (linkedMstOnlineTestId !== undefined) ledger.linkedMstOnlineTestId = linkedMstOnlineTestId;
+                    if (linkedEseOnlineTestId !== undefined) ledger.linkedEseOnlineTestId = linkedEseOnlineTestId;
+                    if (linkedOnlineTestIds !== undefined) ledger.linkedOnlineTestIds = linkedOnlineTestIds;
+                    if (configuredKataContests !== undefined) ledger.configuredKataContests = configuredKataContests;
+                    ledger.studentMarks = recalculated;
+                }
+                ledger.isLocked = nextLock;
                 ledger.lockedAt = ledger.isLocked ? new Date() : null;
                 ledger.lockedBy = ledger.isLocked ? 'admin' : '';
             }
             await ledger.save();
             isLocked = ledger.isLocked;
+            savedMarks = ledger.studentMarks;
         } else {
             const db = getJSONData();
             db.academicMarksLedgers = db.academicMarksLedgers || [];
@@ -982,14 +1013,27 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
                     courseType: courseDef.type,
                     semesterCode: courseDef.semesterCode || 'SEM-1',
                     credits: courseDef.credits,
+                    linkedOnlineTestId: linkedOnlineTestId || '',
+                    linkedMstOnlineTestId: linkedMstOnlineTestId || '',
+                    linkedEseOnlineTestId: linkedEseOnlineTestId || '',
+                    linkedOnlineTestIds: linkedOnlineTestIds || {},
+                    configuredKataContests: configuredKataContests || getDefaultKataContests(courseDef.code),
                     isLocked: true,
                     lockedAt: new Date().toISOString(),
-                    studentMarks: []
+                    studentMarks: recalculated || []
                 });
                 isLocked = true;
+                savedMarks = recalculated || [];
             } else {
-                db.academicMarksLedgers[idx].isLocked = !db.academicMarksLedgers[idx].isLocked;
-                isLocked = db.academicMarksLedgers[idx].isLocked;
+                const nextLock = !db.academicMarksLedgers[idx].isLocked;
+                if (nextLock && recalculated) {
+                    if (linkedOnlineTestIds !== undefined) db.academicMarksLedgers[idx].linkedOnlineTestIds = linkedOnlineTestIds;
+                    if (configuredKataContests !== undefined) db.academicMarksLedgers[idx].configuredKataContests = configuredKataContests;
+                    db.academicMarksLedgers[idx].studentMarks = recalculated;
+                }
+                db.academicMarksLedgers[idx].isLocked = nextLock;
+                isLocked = nextLock;
+                savedMarks = db.academicMarksLedgers[idx].studentMarks;
             }
             saveJSONData(db);
         }
@@ -1000,7 +1044,7 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
         }
 
         await logSystemAction('admin', 'LEDGER_LOCK_TOGGLED', `Admin set lock status to ${isLocked} for course ${courseCode}`, 'info');
-        return res.json({ success: true, isLocked, message: `Course ${courseCode} is now ${isLocked ? 'locked' : 'unlocked'}.` });
+        return res.json({ success: true, isLocked, studentMarks: savedMarks, message: `Course ${courseCode} is now ${isLocked ? 'locked' : 'unlocked'}.` });
     } catch (e) {
         console.error("Failed to toggle ledger lock:", e);
         return res.status(500).json({ error: e.message });

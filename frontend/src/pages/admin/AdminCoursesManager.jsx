@@ -223,21 +223,14 @@ export default function AdminCoursesManager({ onCatalogUpdated }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div className="cf-card" style={{ borderColor: '#cbd5e1' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h2 style={{ fontSize: '14pt', color: '#002147', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <BookOpen size={18} style={{ color: '#3b5998' }} />
-              <span>Dynamic Courses, Semesters &amp; Persistent Identity Manager</span>
-            </h2>
-            <p style={{ fontSize: '8.5pt', color: '#475569', margin: '4px 0 0 0' }}>
-              Stored in persistent archive DB (<code>bics_transcripts_archive</code>) so semesters, courses, student transcript links &amp; repeat obligations survive <code>/test → /sem2</code> transitions.
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <label style={{ fontSize: '8.5pt', fontWeight: 'bold', color: '#334155' }}>Working Semester:</label>
+        <div className="cf-card-title">
+          <BookOpen size={16} style={{ color: '#3b5998' }} />
+          <span>Dynamic Courses, Semesters &amp; Persistent Identity Manager</span>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <label style={{ fontSize: '8pt', fontWeight: 'bold', color: '#334155', margin: 0 }}>Working Semester:</label>
             <select
               className="cf-input"
-              style={{ width: 'auto', minWidth: '180px', margin: 0, fontWeight: 'bold' }}
+              style={{ width: 'auto', minWidth: '180px', margin: 0, fontWeight: 'bold', fontSize: '8pt', padding: '3px 8px' }}
               value={selectedSemesterCode}
               onChange={(e) => setSelectedSemesterCode(e.target.value)}
             >
@@ -247,12 +240,15 @@ export default function AdminCoursesManager({ onCatalogUpdated }) {
                 </option>
               ))}
             </select>
-            <button type="button" className="cf-btn-secondary" onClick={() => loadAll(selectedSemesterCode)} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '8.5pt' }}>
-              <RefreshCw size={13} className={loading ? 'spin-smooth' : ''} />
+            <button type="button" className="cf-btn-secondary" onClick={() => loadAll(selectedSemesterCode)} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '8pt', padding: '3px 10px' }}>
+              <RefreshCw size={12} className={loading ? 'spin-smooth' : ''} />
               <span>Refresh</span>
             </button>
           </div>
         </div>
+        <p style={{ fontSize: '8.5pt', color: '#475569', margin: '0' }}>
+          Stored in persistent archive DB (<code>bics_transcripts_archive</code>) so semesters, courses, student transcript links &amp; repeat obligations survive <code>/test → /sem2</code> transitions.
+        </p>
 
         {notice.text && (
           <div className={`cf-alert ${notice.type === 'error' ? 'cf-alert-error' : 'cf-alert-success'}`} style={{ marginTop: '12px', fontSize: '8.5pt' }}>

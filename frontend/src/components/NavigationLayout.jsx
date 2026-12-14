@@ -235,7 +235,7 @@ export default function NavigationLayout() {
                         className={({ isActive }) => `dropdown-item ${isActive ? 'active' : ''}`}
                         onClick={closeMobileSidebar}
                       >
-                        <Award size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Grades &amp; Results
+                        <Award size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Grades
                       </NavLink>
                       <NavLink
                         to="/student/transcripts"

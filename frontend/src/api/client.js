@@ -223,7 +223,8 @@ if (typeof window !== 'undefined' && window.fetch && !window.__bics_fetch_patche
             response.status === 401 &&
             !urlString.includes('/login') &&
             !urlString.includes('/logout') &&
-            !urlString.includes('/verify-session')
+            !urlString.includes('/verify-session') &&
+            !urlString.includes('/transcripts/verify/')
           ) {
             clearAuthToken();
             try {
