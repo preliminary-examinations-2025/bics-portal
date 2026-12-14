@@ -71,7 +71,7 @@ export const RichText = React.memo(function RichText({ text, style, className })
     });
 
     // Temporarily extract triple-backtick code blocks
-    formatted = formatted.replace(/```(?:cpp|c|python|java|html|css|js)?\n?([\s\S]*?)```/gi, (match, code) => {
+    formatted = formatted.replace(/```(?:cpp|c|python|java|html|css|js|text|txt|plain)?\n?([\s\S]*?)```/gi, (match, code) => {
       const placeholder = `%%CODEBLOCK${placeholderIndex++}%%`;
       codeBlocks.push({ placeholder, code: code.trim() });
       return placeholder;
