@@ -595,7 +595,7 @@ export default function AdminObjections({
                           css: cssVal,
                           js: jsVal
                         })}
-                        sandbox="allow-scripts"
+                        sandbox="allow-scripts allow-forms"
                         style={{ width: '100%', height: '280px', border: 'none', backgroundColor: '#ffffff' }}
                       />
                     </div>

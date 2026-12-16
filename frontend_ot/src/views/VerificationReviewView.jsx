@@ -841,7 +841,7 @@ export function VerificationReviewView({
                       <iframe
                         key={`verification_web_preview_${idx}`}
                         title={`web-preview-${idx}`}
-                        sandbox="allow-scripts"
+                        sandbox="allow-scripts allow-forms"
                         srcDoc={buildWebPreviewSrcDoc({
                           html: ans.submittedHtml ?? (q.initialHtml || q.initialCode?.html || ''),
                           css: ans.submittedCss ?? (q.initialCss || q.initialCode?.css || ''),

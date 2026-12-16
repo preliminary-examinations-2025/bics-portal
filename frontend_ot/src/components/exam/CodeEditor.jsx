@@ -1596,7 +1596,7 @@ export const CodeEditor = ({
                         title="Web Live Preview"
                         srcDoc={webPreviewSrcDoc}
                         style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
-                        sandbox="allow-scripts allow-modals"
+                        sandbox="allow-scripts allow-modals allow-forms"
                       />
                     </div>
                   ) : (

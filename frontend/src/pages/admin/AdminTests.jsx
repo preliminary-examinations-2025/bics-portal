@@ -2358,7 +2358,7 @@ export default function AdminTests({
                                           css: ans.submittedCss || '',
                                           js: ans.submittedJs || ''
                                         })}
-                                        sandbox="allow-scripts"
+                                        sandbox="allow-scripts allow-forms"
                                         style={{ width: '100%', height: '310px', border: 'none', backgroundColor: '#ffffff' }}
                                       />
                                     </div>
