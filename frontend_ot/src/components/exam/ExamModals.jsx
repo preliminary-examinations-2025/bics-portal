@@ -2,6 +2,7 @@ import React from 'react';
 import Editor from '@monaco-editor/react';
 import { Code, Layers, FileCode, Laptop, Tablet, Smartphone, Terminal, X, HelpCircle, CheckSquare, Award, Info, Loader2 } from 'lucide-react';
 import { resolveWebQuestionDrafts, buildWebPreviewSrcDoc } from '../../utils/webPreviewBuilder';
+import { WebAssetsDrawerButton } from './WebAssetsDrawerButton';
 
 /**
  * ExamModals: Encompasses the Full Web Studio Modal, Question Info Guidelines Modal,
@@ -180,6 +181,8 @@ export const ExamModals = ({
                   );
                 })}
               </div>
+
+              <WebAssetsDrawerButton variant="studio" />
 
               <button
                 type="button"

@@ -5,6 +5,7 @@ import RichText from '../../components/RichText';
 import Editor from '@monaco-editor/react';
 import { API_BASE } from '../../config';
 import { resolveMediaOrBackendUrl } from '../../utils/media';
+import { buildWebPreviewSrcDoc } from '../../utils/webPreviewBuilder';
 
 export default function AdminObjections({
   fetchAdminObjections,
@@ -589,29 +590,11 @@ export default function AdminObjections({
                       </div>
                       <iframe
                         title="Candidate Web Page Rendered Output"
-                        srcDoc={`
-                          <!DOCTYPE html>
-                          <html>
-                            <head>
-                              <meta charset="utf-8">
-                              <style>
-                                html, body {
-                                  margin: 0;
-                                  padding: 12px;
-                                  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                                  box-sizing: border-box;
-                                }
-                                *, *:before, *:after { box-sizing: inherit; }
-                                img, video, iframe, canvas { max-width: 100%; height: auto; }
-                              </style>
-                              <style>${cssVal}</style>
-                            </head>
-                            <body>
-                              ${htmlVal}
-                              <script>${jsVal}</script>
-                            </body>
-                          </html>
-                        `}
+                        srcDoc={buildWebPreviewSrcDoc({
+                          html: htmlVal,
+                          css: cssVal,
+                          js: jsVal
+                        })}
                         sandbox="allow-scripts"
                         style={{ width: '100%', height: '280px', border: 'none', backgroundColor: '#ffffff' }}
                       />

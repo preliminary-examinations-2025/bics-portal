@@ -5,6 +5,7 @@ import RichText from '../../components/RichText';
 import Editor from '@monaco-editor/react';
 import { API_BASE } from '../../config';
 import { calculateMccQuestionScore } from '../../utils/mccScoring';
+import { buildWebPreviewSrcDoc } from '../../utils/webPreviewBuilder';
 
 export const DEFAULT_ACADEMIC_COURSES = [
   { code: "R526CS01T", name: "Introduction to Computer Science", type: "theory" },
@@ -2352,43 +2353,11 @@ export default function AdminTests({
                                     <div style={{ border: '1px solid #cbd5e1', borderRadius: '4px', overflow: 'hidden' }}>
                                       <iframe
                                         title="Web Sandbox Grading Preview"
-                                        srcDoc={`
-                                          <!DOCTYPE html>
-                                          <html>
-                                            <head>
-                                              <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
-                                              <base href="https://invalid-sandbox-origin.invalid/">
-                                              <style>
-                                                html, body {
-                                                  margin: 0;
-                                                  padding: 10px;
-                                                  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                                                  word-wrap: break-word;
-                                                  word-break: break-word;
-                                                  overflow-x: hidden;
-                                                  box-sizing: border-box;
-                                                }
-                                                *, *:before, *:after {
-                                                  box-sizing: inherit;
-                                                }
-                                                img, video, iframe, canvas {
-                                                  max-width: 100%;
-                                                  height: auto;
-                                                  display: block;
-                                                }
-                                                pre, code {
-                                                  white-space: pre-wrap;
-                                                  word-break: break-all;
-                                                }
-                                              </style>
-                                              <style>${ans.submittedCss || ''}</style>
-                                            </head>
-                                            <body>
-                                              ${ans.submittedHtml || ''}
-                                              <script>${ans.submittedJs || ''}</script>
-                                            </body>
-                                          </html>
-                                        `}
+                                        srcDoc={buildWebPreviewSrcDoc({
+                                          html: ans.submittedHtml || '',
+                                          css: ans.submittedCss || '',
+                                          js: ans.submittedJs || ''
+                                        })}
                                         sandbox="allow-scripts"
                                         style={{ width: '100%', height: '310px', border: 'none', backgroundColor: '#ffffff' }}
                                       />

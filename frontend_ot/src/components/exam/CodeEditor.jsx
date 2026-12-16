@@ -9,6 +9,7 @@ import { RichText } from '../common/RichText';
 import { CandidateWatermark } from '../common/CandidateWatermark';
 import { DEFAULT_TEMPLATES } from '../../config/constants';
 import { resolveWebQuestionDrafts, buildWebPreviewSrcDoc } from '../../utils/webPreviewBuilder';
+import { WebAssetsDrawerButton } from './WebAssetsDrawerButton';
 
 // Available languages in dropdown (C++ enabled, others disabled per requirements)
 const AVAILABLE_LANGUAGES = [
@@ -839,8 +840,10 @@ export const CodeEditor = ({
               </div>
             )}
 
-            {/* Right: 3 Icon Controls - Keyboard, Reset Code, Settings (Ref Img 4) */}
+            {/* Right: Assets, Full Studio (Web), 3 Icon Controls - Keyboard, Reset Code, Settings (Ref Img 4) */}
             <div className="ot-editor-dropdown-container" style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
+              {currentQuestion.type === 'web' && <WebAssetsDrawerButton />}
+
               {/* Full Studio Button for Web */}
               {currentQuestion.type === 'web' && (
                 <button
