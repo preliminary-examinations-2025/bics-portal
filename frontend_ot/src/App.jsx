@@ -19,7 +19,7 @@ import { VerificationReviewView } from './views/VerificationReviewView';
 import { FinishedView } from './views/FinishedView';
 import { CustomAlertModal } from './components/common/CustomAlertModal';
 import ExamBiosModal from './components/exam/ExamBiosModal';
-import { isQuestionAnswered } from './utils/examAnswerStatus.js';
+import { isQuestionAnswered, buildFreshExamAnswers } from './utils/examAnswerStatus.js';
 import { extractComprehensiveClientSecurity } from './utils/clientSecurity';
 import { getBlazeFaceModel, preloadBlazeFaceIdle } from './utils/blazefaceLoader';
 import { encryptPendingStorage, decryptPendingStorage } from './utils/eirfCrypto';
@@ -1506,48 +1506,56 @@ function AppContent() {
         if (typeof window !== 'undefined') window.__BICS_OT_AUTH_TOKEN__ = tokenVal;
       }
       
-      // Load pre-existing state or localStorage/IndexedDB cache tied strictly to unique submission attempt
-      const subId = data.submission?.id || data.submission?._id || 'new_attempt';
-      const storageKey = `bics_draft_${data.test.id}_${data.candidate.id}_${subId}`;
-      let cached = localStorage.getItem(storageKey);
-      if (!cached) {
-        cached = localStorage.getItem(`bics_draft_${data.test.id}_${data.candidate.id}`);
-      }
-      
+      // Only restore cached drafts when resuming an existing server submission attempt;
+      // never carry over un-scoped / previous-attempt drafts onto a fresh session.
+      const activeSubId = data.submission?.id || data.submission?._id || null;
+      const legacyDraftKey = `bics_draft_${data.test.id}_${data.candidate.id}`;
+      const newAttemptDraftKey = `${legacyDraftKey}_new_attempt`;
       let answersArr = [];
-      if (cached) {
-        try {
-          answersArr = JSON.parse(cached);
-        } catch (e) {
-          console.warn("Failed to parse cached localStorage answers:", e);
+      if (activeSubId) {
+        const storageKey = `${legacyDraftKey}_${activeSubId}`;
+        const cached = localStorage.getItem(storageKey);
+        if (cached) {
+          try {
+            answersArr = JSON.parse(cached);
+          } catch (e) {
+            console.warn("Failed to parse cached localStorage answers:", e);
+          }
         }
+        if ((!answersArr || answersArr.length === 0) && Array.isArray(data.submission?.answers) && data.submission.answers.length > 0) {
+          answersArr = data.submission.answers;
+        }
+      } else {
+        try {
+          localStorage.removeItem(legacyDraftKey);
+          localStorage.removeItem(newAttemptDraftKey);
+          deleteOfflineDraft(legacyDraftKey).catch(() => {});
+          deleteOfflineDraft(newAttemptDraftKey).catch(() => {});
+        } catch {}
       }
 
-      if ((!answersArr || answersArr.length === 0) && Array.isArray(data.submission?.answers) && data.submission.answers.length > 0) {
-        answersArr = data.submission.answers;
-      }
-
-      const initialAnswers = data.test.questions.map(q => {
-        const cachedAns = answersArr.find(a => String(a.questionId) === String(q.id) || String(a.questionId) === String(q._id));
-        
-        return {
-          questionId: q.id || q._id,
-          type: q.type,
-          selectedOptionIndex: cachedAns?.selectedOptionIndex ?? null,
-          selectedOptionIndices: cachedAns?.selectedOptionIndices || (cachedAns?.selectedOptionIndex !== undefined && cachedAns?.selectedOptionIndex !== null ? [cachedAns.selectedOptionIndex] : []),
-          submittedCode: cachedAns?.submittedCode ?? (q.initialTemplate || DEFAULT_TEMPLATES.cpp),
-          selectedLanguage: cachedAns?.selectedLanguage || 'cpp',
-          submittedHtml: (cachedAns?.submittedHtml !== undefined && cachedAns?.submittedHtml !== null && cachedAns?.submittedHtml !== '') ? cachedAns.submittedHtml : (q.initialHtml || q.initialCode?.html || ''),
-          submittedCss: (cachedAns?.submittedCss !== undefined && cachedAns?.submittedCss !== null && cachedAns?.submittedCss !== '') ? cachedAns.submittedCss : (q.initialCss || q.initialCode?.css || ''),
-          submittedJs: (cachedAns?.submittedJs !== undefined && cachedAns?.submittedJs !== null && cachedAns?.submittedJs !== '') ? cachedAns.submittedJs : (q.initialJs || q.initialCode?.js || ''),
-          testCaseResults: cachedAns?.testCaseResults || [],
-          rawResults: cachedAns?.rawResults || (Array.isArray(cachedAns?.testCaseResults) && cachedAns.testCaseResults.length > 0 ? cachedAns.testCaseResults : null),
-          compileError: cachedAns?.compileError || null,
-          consoleTab: cachedAns?.consoleTab || (cachedAns?.testCaseResults?.length > 0 || cachedAns?.compileError ? 'result' : 'testcase'),
-          score: cachedAns?.score !== undefined ? cachedAns.score : 0,
-          isSavedByUser: !!cachedAns?.isSavedByUser
-        };
-      });
+      const initialAnswers = activeSubId
+        ? buildFreshExamAnswers(data.test.questions).map((fresh) => {
+            const cachedAns = answersArr.find(a => String(a.questionId) === String(fresh.questionId));
+            if (!cachedAns) return fresh;
+            return {
+              ...fresh,
+              selectedOptionIndex: cachedAns.selectedOptionIndex ?? null,
+              selectedOptionIndices: cachedAns.selectedOptionIndices || (cachedAns.selectedOptionIndex !== undefined && cachedAns.selectedOptionIndex !== null ? [cachedAns.selectedOptionIndex] : []),
+              submittedCode: cachedAns.submittedCode ?? fresh.submittedCode,
+              selectedLanguage: cachedAns.selectedLanguage || 'cpp',
+              submittedHtml: (cachedAns.submittedHtml !== undefined && cachedAns.submittedHtml !== null && cachedAns.submittedHtml !== '') ? cachedAns.submittedHtml : fresh.submittedHtml,
+              submittedCss: (cachedAns.submittedCss !== undefined && cachedAns.submittedCss !== null && cachedAns.submittedCss !== '') ? cachedAns.submittedCss : fresh.submittedCss,
+              submittedJs: (cachedAns.submittedJs !== undefined && cachedAns.submittedJs !== null && cachedAns.submittedJs !== '') ? cachedAns.submittedJs : fresh.submittedJs,
+              testCaseResults: cachedAns.testCaseResults || [],
+              rawResults: cachedAns.rawResults || (Array.isArray(cachedAns.testCaseResults) && cachedAns.testCaseResults.length > 0 ? cachedAns.testCaseResults : null),
+              compileError: cachedAns.compileError || null,
+              consoleTab: cachedAns.consoleTab || (cachedAns.testCaseResults?.length > 0 || cachedAns.compileError ? 'result' : 'testcase'),
+              score: cachedAns.score !== undefined ? cachedAns.score : 0,
+              isSavedByUser: !!cachedAns.isSavedByUser
+            };
+          })
+        : buildFreshExamAnswers(data.test.questions);
 
       examAnswersRef.current = initialAnswers;
       setExamAnswers(initialAnswers);
@@ -2173,6 +2181,35 @@ function AppContent() {
       
       setSubmission(data.submission);
       calibrateServerTime(data);
+
+      // Ensure brand-new attempts start cleanly from current test starter templates
+      if (!Array.isArray(data.submission?.answers) || data.submission.answers.length === 0) {
+        const tId = test.id || test._id;
+        const cId = candidate.id || candidate._id;
+        try {
+          localStorage.removeItem(`bics_draft_${tId}_${cId}`);
+          localStorage.removeItem(`bics_draft_${tId}_${cId}_new_attempt`);
+          deleteOfflineDraft(`bics_draft_${tId}_${cId}`).catch(() => {});
+          deleteOfflineDraft(`bics_draft_${tId}_${cId}_new_attempt`).catch(() => {});
+        } catch {}
+
+        const freshAnswers = buildFreshExamAnswers(test.questions || []);
+        examAnswersRef.current = freshAnswers;
+        setExamAnswers(freshAnswers);
+        prevSelectedQuestionIndexRef.current = 0;
+        setSelectedQuestionIndex(0);
+        const firstQ = test.questions?.[0];
+        if (firstQ) {
+          const isFirstMulti = Boolean(firstQ.type === 'mcc' || firstQ.isMultiChoice === true || (Array.isArray(firstQ.correctOptionIndices) && firstQ.correctOptionIndices.length > 1));
+          setDraftMCQSafely(isFirstMulti ? [] : null);
+          setDraftCodeSafely(firstQ.initialTemplate || DEFAULT_TEMPLATES.cpp);
+          setDraftLanguageSafely('cpp');
+          setDraftHtmlSafely(firstQ.initialHtml || firstQ.initialCode?.html || '');
+          setDraftCssSafely(firstQ.initialCss || firstQ.initialCode?.css || '');
+          setDraftJsSafely(firstQ.initialJs || firstQ.initialCode?.js || '');
+          setDraftQIdxSafely(0);
+        }
+      }
 
       // Clean slate on exam start: prevent any state leakage from previous sessions
       isAutoSubmittedRef.current = false;
@@ -3895,7 +3932,7 @@ function AppContent() {
 
   // Auto-save active progress to localStorage & IndexedDB every 3 seconds to recover from crashes
   useEffect(() => {
-    if (!test || !candidate || examAnswers.length === 0) return;
+    if (flow !== 'active_exam' || !submission || !test || !candidate || examAnswers.length === 0) return;
 
     const interval = setInterval(() => {
       if (draftQIdxRef.current !== selectedQuestionIndex) return;

@@ -62,3 +62,26 @@ export const isQuestionAnswered = (q, ans, drafts = {}) => {
 
   return true;
 };
+
+/**
+ * Builds a clean, unanswered initial `examAnswers` array directly from the test's
+ * current questions and starter templates (HTML/CSS/JS or initialTemplate).
+ */
+export const buildFreshExamAnswers = (questions = []) =>
+  (questions || []).map((q) => ({
+    questionId: q.id || q._id,
+    type: q.type,
+    selectedOptionIndex: null,
+    selectedOptionIndices: [],
+    submittedCode: q.initialTemplate || DEFAULT_TEMPLATES.cpp,
+    selectedLanguage: 'cpp',
+    submittedHtml: q.initialHtml || q.initialCode?.html || '',
+    submittedCss: q.initialCss || q.initialCode?.css || '',
+    submittedJs: q.initialJs || q.initialCode?.js || '',
+    testCaseResults: [],
+    rawResults: null,
+    compileError: null,
+    consoleTab: 'testcase',
+    score: 0,
+    isSavedByUser: false
+  }));
