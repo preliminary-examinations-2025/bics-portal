@@ -3,7 +3,7 @@ const { calculateMarksLedgerEntry } = require('../utils/scoreCalculator');
 
 console.log('--- Starting Marks Ledger Lab Calculation Verification Suite ---');
 
-// TC-01: Best 5 of 7 Kata Contests
+// TC-01: Best 5 out of first 8 Kata Contests (SHIN01..SHIN08)
 {
     const entry = {
         studentId: 'STU001',
@@ -16,15 +16,40 @@ console.log('--- Starting Marks Ledger Lab Calculation Verification Suite ---');
             { contestId: 'SHIN04', scaledMark: 0.4 },
             { contestId: 'SHIN05', scaledMark: 0.2 },
             { contestId: 'SHIN06', scaledMark: 0.9 },
-            { contestId: 'SHIN07', scaledMark: 0.5 }
+            { contestId: 'SHIN07', scaledMark: 0.5 },
+            { contestId: 'SHIN08', scaledMark: 0.7 }
         ],
         labQuizzes: { quiz1: 40, quiz2: 60 }, // 5m
         labProject: 250 // 10m
     };
     const res = calculateMarksLedgerEntry(entry, 'lab');
-    // Top 5 sorted: 1.0, 0.9, 0.8, 0.6, 0.5 => sum = 3.80
-    assert.strictEqual(res.taKata, 3.80, `TC-01 Failed: expected 3.80, got ${res.taKata}`);
-    console.log('✅ TC-01 Passed: Best 5 of 7 Kata Contests correctly evaluated to 3.80 / 5.0m');
+    // Top 5 sorted from first 8: 1.0, 0.9, 0.8, 0.7, 0.6 => sum = 4.00
+    assert.strictEqual(res.taKata, 4.00, `TC-01 Failed: expected 4.00, got ${res.taKata}`);
+    console.log('✅ TC-01 Passed: Best 5 of first 8 SHIN Kata Contests correctly evaluated to 4.00 / 5.0m');
+}
+
+// TC-01B: Contests beyond the first 8 (e.g. 9th/10th) are excluded
+{
+    const entry = {
+        studentId: 'STU001B',
+        studentName: 'AliceExtra',
+        labKataContests: [
+            { contestId: 'FORMA01', scaledMark: 0.5 },
+            { contestId: 'FORMA02', scaledMark: 0.4 },
+            { contestId: 'FORMA03', scaledMark: 0.6 },
+            { contestId: 'FORMA04', scaledMark: 0.3 },
+            { contestId: 'FORMA05', scaledMark: 0.2 },
+            { contestId: 'FORMA06', scaledMark: 0.7 },
+            { contestId: 'FORMA07', scaledMark: 0.1 },
+            { contestId: 'FORMA08', scaledMark: 0.8 },
+            { contestId: 'FORMA09', scaledMark: 1.0 },
+            { contestId: 'FORMA10', scaledMark: 1.0 }
+        ]
+    };
+    const res = calculateMarksLedgerEntry(entry, 'lab');
+    // Top 5 strictly from first 8 (01..08): 0.8 + 0.7 + 0.6 + 0.5 + 0.4 = 3.00 (ignoring FORMA09/FORMA10)
+    assert.strictEqual(res.taKata, 3.00, `TC-01B Failed: expected 3.00, got ${res.taKata}`);
+    console.log('✅ TC-01B Passed: Best 5 of first 8 FORMA contests excludes 9th/10th contests cleanly (3.00 / 5.0m)');
 }
 
 // TC-02: Fewer than 5 Kata Contests Attempted
@@ -56,12 +81,13 @@ console.log('--- Starting Marks Ledger Lab Calculation Verification Suite ---');
             { contestId: 'FORMA04', scaledMark: 1.0 },
             { contestId: 'FORMA05', scaledMark: 1.0 },
             { contestId: 'FORMA06', scaledMark: 1.0 },
-            { contestId: 'FORMA07', scaledMark: 1.0 }
+            { contestId: 'FORMA07', scaledMark: 1.0 },
+            { contestId: 'FORMA08', scaledMark: 1.0 }
         ]
     };
     const res = calculateMarksLedgerEntry(entry, 'lab');
     assert.strictEqual(res.taKata, 5.00, `TC-03 Failed: expected 5.00, got ${res.taKata}`);
-    console.log('✅ TC-03 Passed: Perfect 7 contests strictly capped at 5.00m');
+    console.log('✅ TC-03 Passed: Perfect 8 contests strictly capped at 5.00m');
 }
 
 // TC-04: Lab Quizzes (Online 40m + Written 60m = 100m -> scaled to 5m)

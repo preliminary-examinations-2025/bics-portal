@@ -721,15 +721,16 @@ function calculateMarksLedgerEntry(m, typeOrCourseDef) {
             scaledPracticals = truncateToTwoDigits(Math.min(20, Math.max(0, Number(m.taPracticalEval || 0))));
         }
 
-        // 2. Kata Contests: Best 5 out of 7 Contests -> 5m (1 mark per contest max)
+        // 2. Kata Contests: Best 5 out of first 8 Contests -> 5m (1 mark per contest max)
         if (Array.isArray(m.labKataContests) && m.labKataContests.length > 0) {
-            const contestScores = m.labKataContests.map(kc => {
+            const firstEight = m.labKataContests.slice(0, 8);
+            const contestScores = firstEight.map(kc => {
                 const cMark = kc.scaledMark !== undefined && kc.scaledMark !== null
                     ? Number(kc.scaledMark)
                     : (kc.normalizedScore !== undefined ? (Number(kc.normalizedScore) / 5) : 0);
                 return truncateToTwoDigits(Math.min(1.0, Math.max(0, cMark)));
             });
-            // Sort descending to evaluate best 5
+            // Sort descending to evaluate best 5 out of the first 8 contests
             contestScores.sort((a, b) => b - a);
             const top5Sum = contestScores.slice(0, 5).reduce((acc, val) => acc + val, 0);
             scaledKata = truncateToTwoDigits(Math.min(5, Math.max(0, top5Sum)));

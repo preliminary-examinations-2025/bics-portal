@@ -72,12 +72,16 @@ function normalizeTargetComponent(target) {
     return target;
 }
 
-function getDefaultKataContests(courseCode) {
-    if (courseCode === 'R526CS02L') {
-        return ['SHIN01', 'SHIN02', 'SHIN03', 'SHIN04', 'SHIN05', 'SHIN06', 'SHIN07'];
+const LEGACY_SHIN_7 = ['SHIN01', 'SHIN02', 'SHIN03', 'SHIN04', 'SHIN05', 'SHIN06', 'SHIN07'];
+const LEGACY_FORMA_7 = ['FORMA01', 'FORMA02', 'FORMA03', 'FORMA04', 'FORMA05', 'FORMA06', 'FORMA07'];
+
+function getDefaultKataContests(courseCode, track = null) {
+    const resolvedTrack = track || getCourseTrack(courseCode);
+    if (resolvedTrack === 'shin' || courseCode === 'R526CS02L') {
+        return ['SHIN01', 'SHIN02', 'SHIN03', 'SHIN04', 'SHIN05', 'SHIN06', 'SHIN07', 'SHIN08'];
     }
-    if (courseCode === 'R526CS03L') {
-        return ['FORMA01', 'FORMA02', 'FORMA03', 'FORMA04', 'FORMA05', 'FORMA06', 'FORMA07'];
+    if (resolvedTrack === 'forma' || courseCode === 'R526CS03L') {
+        return ['FORMA01', 'FORMA02', 'FORMA03', 'FORMA04', 'FORMA05', 'FORMA06', 'FORMA07', 'FORMA08'];
     }
     return [];
 }
@@ -86,6 +90,24 @@ function getCourseTrack(courseCode) {
     if (courseCode === 'R526CS02L') return 'shin';
     if (courseCode === 'R526CS03L') return 'forma';
     return null;
+}
+
+/**
+ * Resolves configured Kata contests (first 8 contests by default) and upgrades
+ * exact legacy 7-contest defaults to the 8-contest default automatically.
+ */
+function resolveConfiguredKataContests(savedList, courseCode, track = null) {
+    const defaults = getDefaultKataContests(courseCode, track);
+    if (!Array.isArray(savedList) || savedList.length === 0) return defaults;
+    const normalized = savedList.map(c => String(c || '').trim().toUpperCase()).filter(Boolean);
+    if (normalized.length === 0) return defaults;
+    if (
+        (normalized.length === LEGACY_SHIN_7.length && normalized.every((v, i) => v === LEGACY_SHIN_7[i])) ||
+        (normalized.length === LEGACY_FORMA_7.length && normalized.every((v, i) => v === LEGACY_FORMA_7[i]))
+    ) {
+        return defaults;
+    }
+    return normalized.slice(0, 8);
 }
 
 // 1. Get Course List & Status (Dynamic Catalog by Semester)
@@ -119,9 +141,7 @@ router.get('/courses', async (req, res) => {
                 linkedMstOnlineTestId: l?.linkedMstOnlineTestId || '',
                 linkedEseOnlineTestId: l?.linkedEseOnlineTestId || '',
                 linkedOnlineTestIds: linkedIds,
-                configuredKataContests: (l?.configuredKataContests && l.configuredKataContests.length > 0)
-                    ? l.configuredKataContests
-                    : getDefaultKataContests(c.code),
+                configuredKataContests: resolveConfiguredKataContests(l?.configuredKataContests, c.code, c.kataTrack),
                 isLocked: l?.isLocked || false,
                 studentCount: l?.studentMarks?.length || 0,
                 updatedAt: l?.updatedAt || null
@@ -266,10 +286,8 @@ router.get('/ledger/:courseCode', async (req, res) => {
             }
         }
 
-        const configuredContests = (ledger?.configuredKataContests && ledger.configuredKataContests.length > 0)
-            ? ledger.configuredKataContests
-            : getDefaultKataContests(courseDef.code);
         const track = getCourseTrackForDef(courseDef.code, courseDef);
+        const configuredContests = resolveConfiguredKataContests(ledger?.configuredKataContests, courseDef.code, track);
 
         // Map candidates to studentMarks array
         const studentMarks = [];
@@ -364,16 +382,21 @@ router.get('/ledger/:courseCode', async (req, res) => {
                 }
             }
 
-            // Lab Kata Contests
+            // Lab Kata Contests (preserve existing entries and hydrate any newly added configured contests up to first 8)
             let labKataContests = Array.isArray(existing.labKataContests) && existing.labKataContests.length > 0
                 ? existing.labKataContests
                 : [];
-            
-            // If empty and course is lab, auto-populate from candidate's normalized marks if available
-            if (courseDef.type === 'lab' && labKataContests.length === 0 && track && cand.taNormalizedContestMarks?.[track]) {
-                const trackList = cand.taNormalizedContestMarks[track] || [];
+
+            if (courseDef.type === 'lab' && configuredContests.length > 0) {
+                const trackList = (track && cand.taNormalizedContestMarks?.[track]) ? cand.taNormalizedContestMarks[track] : [];
+                const existingByCid = new Map(
+                    labKataContests.map(kc => [String(kc.contestId || '').trim().toUpperCase(), kc])
+                );
                 labKataContests = configuredContests.map(cId => {
                     const cleanId = String(cId).trim().toUpperCase();
+                    if (existingByCid.has(cleanId)) {
+                        return existingByCid.get(cleanId);
+                    }
                     const entry = trackList.find(e => String(e.contestId).trim().toUpperCase() === cleanId);
                     const normScore = entry ? Number(entry.totalNormalizedScore || 0) : 0;
                     const maxPts = entry ? Number(entry.maxPossibleScore || 5) : 5;
@@ -525,7 +548,7 @@ router.post('/save/:courseCode', async (req, res) => {
                     linkedMstOnlineTestId: linkedMstOnlineTestId || '',
                     linkedEseOnlineTestId: linkedEseOnlineTestId || '',
                     linkedOnlineTestIds: linkedOnlineTestIds || {},
-                    configuredKataContests: configuredKataContests || getDefaultKataContests(courseDef.code),
+                    configuredKataContests: resolveConfiguredKataContests(configuredKataContests, courseDef.code, getCourseTrackForDef(courseDef.code, courseDef)),
                     studentMarks: recalculated
                 });
             }
@@ -557,7 +580,9 @@ router.post('/save/:courseCode', async (req, res) => {
                 linkedMstOnlineTestId: linkedMstOnlineTestId !== undefined ? linkedMstOnlineTestId : (db.academicMarksLedgers[idx]?.linkedMstOnlineTestId || ''),
                 linkedEseOnlineTestId: linkedEseOnlineTestId !== undefined ? linkedEseOnlineTestId : (db.academicMarksLedgers[idx]?.linkedEseOnlineTestId || ''),
                 linkedOnlineTestIds: linkedOnlineTestIds !== undefined ? linkedOnlineTestIds : (db.academicMarksLedgers[idx]?.linkedOnlineTestIds || {}),
-                configuredKataContests: configuredKataContests !== undefined ? configuredKataContests : (db.academicMarksLedgers[idx]?.configuredKataContests || getDefaultKataContests(courseDef.code)),
+                configuredKataContests: configuredKataContests !== undefined
+                    ? resolveConfiguredKataContests(configuredKataContests, courseDef.code, getCourseTrackForDef(courseDef.code, courseDef))
+                    : resolveConfiguredKataContests(db.academicMarksLedgers[idx]?.configuredKataContests, courseDef.code, getCourseTrackForDef(courseDef.code, courseDef)),
                 isLocked: db.academicMarksLedgers[idx]?.isLocked || false,
                 studentMarks: recalculated,
                 updatedAt: new Date().toISOString()
@@ -791,21 +816,19 @@ router.post('/sync-kata/:courseCode', requireAdmin, async (req, res) => {
                     courseCode: courseDef.code,
                     courseName: courseDef.name,
                     courseType: courseDef.type,
-                    configuredKataContests: getDefaultKataContests(courseCode),
+                    configuredKataContests: getDefaultKataContests(courseCode, track),
                     studentMarks: []
                 })
                 : {
                     courseCode: courseDef.code,
                     courseName: courseDef.name,
                     courseType: courseDef.type,
-                    configuredKataContests: getDefaultKataContests(courseCode),
+                    configuredKataContests: getDefaultKataContests(courseCode, track),
                     studentMarks: []
                 };
         }
 
-        const selectedContests = (ledger.configuredKataContests && ledger.configuredKataContests.length > 0)
-            ? ledger.configuredKataContests
-            : getDefaultKataContests(courseCode);
+        const selectedContests = resolveConfiguredKataContests(ledger.configuredKataContests, courseCode, track).slice(0, 8);
 
         // First, trigger normalized sync for these contests so any recent submissions are included
         for (const cId of selectedContests) {
@@ -891,13 +914,16 @@ router.post('/sync-kata/:courseCode', requireAdmin, async (req, res) => {
     }
 });
 
-// 5c. Configure Kata Contests for Lab Course (Option A: 6 contests)
+// 5c. Configure Kata Contests for Lab Course (First 8 contests -> Best 5 evaluated)
 router.post('/config-kata-contests/:courseCode', requireAdmin, async (req, res) => {
     const { courseCode } = req.params;
-    const { contests } = req.body;
+    const rawContests = req.body?.contests;
+    const contests = Array.isArray(rawContests)
+        ? rawContests.map(c => String(c || '').trim().toUpperCase()).filter(Boolean)
+        : [];
 
-    if (!Array.isArray(contests) || contests.length < 5 || contests.length > 7) {
-        return res.status(400).json({ error: "Between 5 and 7 contests must be selected for Kata ledger calculation." });
+    if (contests.length < 5 || contests.length > 8) {
+        return res.status(400).json({ error: "Between 5 and 8 contests must be selected for Kata ledger calculation." });
     }
 
     try {
@@ -979,7 +1005,7 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
                     linkedMstOnlineTestId: linkedMstOnlineTestId || '',
                     linkedEseOnlineTestId: linkedEseOnlineTestId || '',
                     linkedOnlineTestIds: linkedOnlineTestIds || {},
-                    configuredKataContests: configuredKataContests || getDefaultKataContests(courseDef.code),
+                    configuredKataContests: resolveConfiguredKataContests(configuredKataContests, courseDef.code, getCourseTrackForDef(courseDef.code, courseDef)),
                     studentMarks: recalculated || [],
                     isLocked: true,
                     lockedAt: new Date(),
@@ -1017,7 +1043,7 @@ router.post('/toggle-lock/:courseCode', async (req, res) => {
                     linkedMstOnlineTestId: linkedMstOnlineTestId || '',
                     linkedEseOnlineTestId: linkedEseOnlineTestId || '',
                     linkedOnlineTestIds: linkedOnlineTestIds || {},
-                    configuredKataContests: configuredKataContests || getDefaultKataContests(courseDef.code),
+                    configuredKataContests: resolveConfiguredKataContests(configuredKataContests, courseDef.code, getCourseTrackForDef(courseDef.code, courseDef)),
                     isLocked: true,
                     lockedAt: new Date().toISOString(),
                     studentMarks: recalculated || []

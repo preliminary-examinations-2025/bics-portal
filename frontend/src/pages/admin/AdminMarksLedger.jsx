@@ -88,9 +88,9 @@ function calculateLiveStudentEntry(m, courseType) {
     }
     scaledPracticals = truncateToTwoDigits(Math.min(20, (sumPracticals / 100) * 20));
 
-    // 2. Kata Contests: Best 5 of 7 Contests -> 5m (1 mark max per contest)
+    // 2. Kata Contests: Best 5 out of first 8 Contests -> 5m (1 mark max per contest)
     if (Array.isArray(m.labKataContests) && m.labKataContests.length > 0) {
-      const contestScores = m.labKataContests.map(kc => {
+      const contestScores = m.labKataContests.slice(0, 8).map(kc => {
         const cMark = kc.scaledMark !== undefined && kc.scaledMark !== null
           ? Number(kc.scaledMark)
           : (kc.normalizedScore !== undefined ? (Number(kc.normalizedScore) / 5) : 0);
@@ -201,6 +201,15 @@ function calculateLiveStudentEntry(m, courseType) {
     componentMinPassed,
     componentReviewStatus
   };
+}
+
+function getDefaultKataContestsForCourse(courseCode, kataTrack = null, startIdx = 1) {
+  const prefix = (kataTrack === 'shin' || courseCode === 'R526CS02L') ? 'SHIN' : 'FORMA';
+  const ids = [];
+  for (let i = startIdx; i <= 8; i++) {
+    ids.push(`${prefix}0${i}`);
+  }
+  return ids;
 }
 
 export default function AdminMarksLedger() {
@@ -328,11 +337,7 @@ export default function AdminMarksLedger() {
         if (Array.isArray(data.configuredKataContests) && data.configuredKataContests.length > 0) {
           setCustomKataContests(data.configuredKataContests);
         } else {
-          setCustomKataContests(
-            courseCode === 'R526CS02L' 
-              ? ['SHIN01', 'SHIN02', 'SHIN03', 'SHIN04', 'SHIN05', 'SHIN06', 'SHIN07']
-              : ['FORMA01', 'FORMA02', 'FORMA03', 'FORMA04', 'FORMA05', 'FORMA06', 'FORMA07']
-          );
+          setCustomKataContests(getDefaultKataContestsForCourse(courseCode, data.kataTrack));
         }
         await loadAllRelevantAvailableTests(courseCode, data.courseType);
       } else {
@@ -530,10 +535,11 @@ export default function AdminMarksLedger() {
     }
   };
 
-  // Save Configured Kata Contests (Option A)
+  // Save Configured Kata Contests (First 8 contests -> Best 5 evaluated)
   const handleSaveKataContestsConfig = async () => {
-    if (customKataContests.length < 5 || customKataContests.length > 7) {
-      setMessage({ type: 'danger', text: "Between 5 and 7 contests must be selected for Kata ledger calculation." });
+    const cleanedContests = customKataContests.map(c => String(c || '').trim().toUpperCase()).filter(Boolean);
+    if (cleanedContests.length < 5 || cleanedContests.length > 8) {
+      setMessage({ type: 'danger', text: "Between 5 and 8 contests must be selected for Kata ledger calculation." });
       return;
     }
     setSavingKataConfig(true);
@@ -542,7 +548,7 @@ export default function AdminMarksLedger() {
       const res = await fetch(`${API_BASE}/admin/marks-ledger/config-kata-contests/${selectedCourseCode}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contests: customKataContests })
+        body: JSON.stringify({ contests: cleanedContests })
       });
       const data = await res.json();
       if (data.success) {
@@ -1459,7 +1465,7 @@ export default function AdminMarksLedger() {
             </div>
           )}
 
-          {/* Sub-View: Lab Kata Contests (Option A: 7 contests -> Best 5 for 5m) */}
+          {/* Sub-View: Lab Kata Contests (First 8 contests -> Best 5 for 5m) */}
           {!isTheory && taSubTab === 'kata' && (
             <div>
               {/* Kata Toolbar & Settings */}
@@ -1467,10 +1473,10 @@ export default function AdminMarksLedger() {
                 <div>
                   <div style={{ fontSize: '8.5pt', fontWeight: 'bold', color: '#3b5998', display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Award size={14} style={{ color: '#3b5998' }} />
-                    Option A Selected Contests (7 Contests = Best 5 Evaluated for 5.0 Marks Total)
+                    Selected Contests (First 8 Contests = Best 5 Evaluated for 5.0 Marks Total)
                   </div>
                   <div style={{ fontSize: '7.5pt', color: '#64748b', marginTop: '2px' }}>
-                    Active Contests: <strong>{(ledgerData?.configuredKataContests || customKataContests).join(', ')}</strong> (Best 5 scores counted, 1 mark max per contest)
+                    Active Contests: <strong>{(ledgerData?.configuredKataContests || customKataContests).join(', ')}</strong> (Best 5 out of first 8 counted, 1 mark max per contest)
                   </div>
                 </div>
 
@@ -1493,7 +1499,7 @@ export default function AdminMarksLedger() {
                     }}
                   >
                     <Settings size={12} />
-                    <span>⚙ Configure Contests (1 to 7)</span>
+                    <span>⚙ Configure Contests (5 to 8)</span>
                   </button>
 
                   <button
@@ -1524,41 +1530,33 @@ export default function AdminMarksLedger() {
               {showKataConfig && (
                 <div style={{ backgroundColor: '#ffffff', border: '1px solid #b9c9fe', borderRadius: '4px', padding: '10px 12px', marginBottom: '12px' }}>
                   <div style={{ fontSize: '8pt', fontWeight: 'bold', color: '#3b5998', marginBottom: '4px' }}>
-                    Configure Which Contests Are Counted (Contests 1 to 7):
+                    Configure Which Contests Are Counted (First 8 Contests):
                   </div>
                   <div style={{ fontSize: '7.5pt', color: '#64748b', marginBottom: '8px' }}>
-                    Enter up to 7 contest IDs (Contests 01-07). The Best 5 scaled scores will be automatically selected and counted towards the 5.0 Marks TA weight.
+                    Enter between 5 and 8 contest IDs (Contests 01-08). The Best 5 scaled scores from the first 8 contests will be automatically selected and counted towards the 5.0 Marks TA weight.
                   </div>
 
                   {/* Presets */}
                   <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
                     <button
                       type="button"
-                      onClick={() => setCustomKataContests(
-                        selectedCourseCode === 'R526CS02L'
-                          ? ['SHIN01', 'SHIN02', 'SHIN03', 'SHIN04', 'SHIN05', 'SHIN06', 'SHIN07']
-                          : ['FORMA01', 'FORMA02', 'FORMA03', 'FORMA04', 'FORMA05', 'FORMA06', 'FORMA07']
-                      )}
+                      onClick={() => setCustomKataContests(getDefaultKataContestsForCourse(selectedCourseCode, ledgerData?.kataTrack, 1))}
                       style={{ fontSize: '7.5pt', padding: '3px 7px', borderRadius: '3px', backgroundColor: '#f0f4fa', color: '#3b5998', border: '1px solid #b9c9fe', cursor: 'pointer' }}
                     >
-                      Preset: Contests 01 to 07 (Default Best 5 of 7)
+                      Preset: Contests 01 to 08 (Default Best 5 of 8)
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCustomKataContests(
-                        selectedCourseCode === 'R526CS02L'
-                          ? ['SHIN02', 'SHIN03', 'SHIN04', 'SHIN05', 'SHIN06', 'SHIN07']
-                          : ['FORMA02', 'FORMA03', 'FORMA04', 'FORMA05', 'FORMA06', 'FORMA07']
-                      )}
+                      onClick={() => setCustomKataContests(getDefaultKataContestsForCourse(selectedCourseCode, ledgerData?.kataTrack, 2))}
                       style={{ fontSize: '7.5pt', padding: '3px 7px', borderRadius: '3px', backgroundColor: '#f8fafc', color: '#475569', border: '1px solid #cbd5e1', cursor: 'pointer' }}
                     >
-                      Preset: Contests 02 to 07
+                      Preset: Contests 02 to 08
                     </button>
                   </div>
 
-                  {/* 7 Inputs Grid */}
+                  {/* 8 Inputs Grid */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '6px', marginBottom: '10px' }}>
-                    {Array.from({ length: 7 }).map((_, idx) => (
+                    {Array.from({ length: 8 }).map((_, idx) => (
                       <div key={idx}>
                         <label style={{ fontSize: '7pt', fontWeight: 'bold', color: '#475569', display: 'block', marginBottom: '2px' }}>
                           Contest #{idx + 1}:
@@ -1571,7 +1569,7 @@ export default function AdminMarksLedger() {
                             updated[idx] = e.target.value.trim().toUpperCase();
                             setCustomKataContests(updated);
                           }}
-                          placeholder={selectedCourseCode === 'R526CS02L' ? `SHIN0${idx + 1}` : `FORMA0${idx + 1}`}
+                          placeholder={(ledgerData?.kataTrack === 'shin' || selectedCourseCode === 'R526CS02L') ? `SHIN0${idx + 1}` : `FORMA0${idx + 1}`}
                           style={{ width: '100%', padding: '3px 5px', borderRadius: '3px', border: '1px solid #b9c9fe', fontSize: '8pt', fontFamily: 'monospace' }}
                         />
                       </div>
@@ -1579,14 +1577,19 @@ export default function AdminMarksLedger() {
                   </div>
 
                   <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      onClick={handleSaveKataContestsConfig}
-                      disabled={savingKataConfig || customKataContests.length < 5 || customKataContests.length > 7}
-                      style={{ fontSize: '7.5pt', padding: '4px 10px', fontWeight: '500', borderRadius: '3px', backgroundColor: '#f0f4fa', color: '#3b5998', border: '1px solid #b9c9fe', cursor: 'pointer' }}
-                    >
-                      {savingKataConfig ? 'Saving...' : 'Save Configuration & Re-Sync'}
-                    </button>
+                    {(() => {
+                      const validCount = customKataContests.map(c => String(c || '').trim()).filter(Boolean).length;
+                      return (
+                        <button
+                          type="button"
+                          onClick={handleSaveKataContestsConfig}
+                          disabled={savingKataConfig || validCount < 5 || validCount > 8}
+                          style={{ fontSize: '7.5pt', padding: '4px 10px', fontWeight: '500', borderRadius: '3px', backgroundColor: '#f0f4fa', color: '#3b5998', border: '1px solid #b9c9fe', cursor: 'pointer' }}
+                        >
+                          {savingKataConfig ? 'Saving...' : 'Save Configuration & Re-Sync'}
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => setShowKataConfig(false)}
