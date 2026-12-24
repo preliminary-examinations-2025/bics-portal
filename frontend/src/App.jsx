@@ -1820,8 +1820,8 @@ function PortalApp() {
       
       if (isLoggingOutRef.current) return;
 
-      // Fetch corresponding QR verification code details
-      const semType = systemConfig?.examType === 'endsem' ? 'end' : 'mid';
+      // Fetch corresponding QR verification code details (align default with HallTicketView)
+      const semType = systemConfig?.examType === 'midsem' ? 'mid' : 'end';
       const qrRes = await fetch(`${API_BASE}/candidate/ledger-qr-data/${studentId}?type=${semType}`);
       if (qrRes.ok) {
         const qrData = await safeReadJson(qrRes);

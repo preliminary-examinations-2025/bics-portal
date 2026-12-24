@@ -114,12 +114,13 @@ export default function SubmissionsView({
           {ledgerQrData && (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', marginRight: '20px' }}>
               {(() => {
-                const { success, ...cleanQr } = ledgerQrData;
+                const { success, qrDataUri, ...cleanQr } = ledgerQrData;
+                const qrSrc = qrDataUri || `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(JSON.stringify(cleanQr))}`;
                 return (
                   <img 
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(JSON.stringify(cleanQr))}`} 
+                    src={qrSrc} 
                     alt="Security QR Code" 
-                    style={{ width: '80px', height: '80px', border: '1px solid #cbd5e1', padding: '2px', display: 'block' }} 
+                    style={{ width: '90px', height: '90px', border: '1px solid #cbd5e1', padding: '2px', display: 'block', backgroundColor: '#ffffff' }} 
                   />
                 );
               })()}
@@ -157,12 +158,13 @@ export default function SubmissionsView({
         {ledgerQrData && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', backgroundColor: '#f8fafc' }}>
             {(() => {
-              const { success, ...cleanQr } = ledgerQrData;
+              const { success, qrDataUri, ...cleanQr } = ledgerQrData;
+              const qrSrc = qrDataUri || `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(JSON.stringify(cleanQr))}`;
               return (
                 <img 
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(JSON.stringify(cleanQr))}`} 
+                  src={qrSrc} 
                   alt="Security QR" 
-                  style={{ width: '38px', height: '38px', display: 'block' }} 
+                  style={{ width: '42px', height: '42px', display: 'block', backgroundColor: '#ffffff' }} 
                 />
               );
             })()}

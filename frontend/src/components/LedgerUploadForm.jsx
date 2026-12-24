@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle, Eye, Printer, Loader2 } from 'lucide-react';
 import { API_BASE } from '../config';
+import { safeReadJson } from '../api/client';
 import { formatMediaUrl } from '../utils/media';
 
 export default function LedgerUploadForm({ type, studentProfile, fetchStudentProfile, user, fetchStudentSubmissions, setView }) {
@@ -38,21 +39,27 @@ export default function LedgerUploadForm({ type, studentProfile, fetchStudentPro
     formData.append('type', type);
 
     try {
-      const res = await fetch(`${API_BASE}/candidate/upload-ledger/${studentProfile.id || studentProfile._id}`, {
+      const targetCandId = studentProfile?.id || studentProfile?._id || studentProfile?.studentId;
+      const res = await fetch(`${API_BASE}/candidate/upload-ledger/${encodeURIComponent(targetCandId)}`, {
         method: 'POST',
-        body: formData
+        body: formData,
+        timeoutMs: 60000
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await safeReadJson(res);
+      if (res.ok && data?.success) {
         setUploadSuccess("Signed ledger uploaded successfully!");
         setFile(null);
         fetchStudentProfile();
       } else {
-        setUploadError(data.error || "Failed to upload file.");
+        setUploadError(data?.error || `Failed to upload file (HTTP ${res.status}).`);
       }
     } catch (err) {
       console.error("Upload error:", err);
-      setUploadError("Network connection error. Failed to reach server.");
+      setUploadError(
+        err?.name === 'AbortError'
+          ? "Verification timed out while scanning the document. Please try uploading a clearer/smaller PNG or JPG copy."
+          : "Network connection error. Failed to reach server."
+      );
     } finally {
       setUploading(false);
     }
@@ -112,7 +119,7 @@ export default function LedgerUploadForm({ type, studentProfile, fetchStudentPro
         <input 
           type="file" 
           onChange={handleFileChange} 
-          accept="image/*,.pdf" 
+          accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf" 
           style={{ 
             fontSize: '9pt', 
             padding: '6px 10px', 

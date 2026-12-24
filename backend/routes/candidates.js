@@ -379,6 +379,100 @@ router.post('/candidate/feedback/:id', requireAuth, requireOwnerOrAdmin('id'), a
     }
 });
 
+function scanJimpBitmapWithJsQr(jsQR, image) {
+    if (!image?.bitmap?.data) return null;
+    const w = image.bitmap.width;
+    const h = image.bitmap.height;
+    return jsQR(new Uint8ClampedArray(image.bitmap.data), w, h, { inversionAttempts: 'attemptBoth' });
+}
+
+function decodeQrFromJimpImage(jsQR, image) {
+    if (!image?.bitmap) return null;
+    const w = image.bitmap.width;
+    const h = image.bitmap.height;
+
+    // 1. Direct full-frame scan
+    let code = scanJimpBitmapWithJsQr(jsQR, image);
+    if (code?.data) return code;
+
+    // 2. Top header band & top-right quadrant (where printed coursework ledger QR sits)
+    const headerH = Math.max(120, Math.floor(h * 0.35));
+    const rightW = Math.max(120, Math.floor(w * 0.65));
+    const rois = [
+        { x: 0, y: 0, w, h: Math.min(h, headerH) },
+        { x: Math.max(0, w - rightW), y: 0, w: Math.min(w, rightW), h: Math.min(h, headerH) }
+    ];
+    for (const box of rois) {
+        if (box.w < 40 || box.h < 40) continue;
+        const crop = image.clone().crop(box);
+        code = scanJimpBitmapWithJsQr(jsQR, crop);
+        if (code?.data) return code;
+
+        const enhancedCrop = crop.clone().greyscale().contrast(0.5);
+        code = scanJimpBitmapWithJsQr(jsQR, enhancedCrop);
+        if (code?.data) return code;
+    }
+
+    // 3. Downscaled scan for high-resolution phone scans / 3x A4 rasterizations
+    if (Math.max(w, h) > 1300) {
+        const resized = image.clone().scaleToFit({ w: 1200, h: 1200 });
+        code = scanJimpBitmapWithJsQr(jsQR, resized);
+        if (code?.data) return code;
+
+        const enhancedResized = resized.clone().greyscale().contrast(0.5);
+        code = scanJimpBitmapWithJsQr(jsQR, enhancedResized);
+        if (code?.data) return code;
+    }
+
+    return null;
+}
+
+async function extractQrPayloadFromUploadedLedger(file) {
+    const jsQR = require('jsqr');
+    const { Jimp } = require('jimp');
+
+    const mime = String(file?.mimetype || '').toLowerCase();
+    const name = String(file?.originalname || '').toLowerCase();
+    const isPdf = mime === 'application/pdf' || name.endsWith('.pdf');
+    const isWebp = mime === 'image/webp' || name.endsWith('.webp');
+
+    if (isWebp) {
+        return { unsupportedFormat: 'WEBP images are not supported for QR verification. Please upload PNG, JPG/JPEG, or PDF.' };
+    }
+
+    if (isPdf) {
+        const { pdf } = await import('pdf-to-img');
+        const document = await pdf(file.buffer, { scale: 3.0 });
+        let pageIdx = 0;
+        for await (const pageImg of document) {
+            pageIdx++;
+            const image = await Jimp.fromBuffer(pageImg);
+            const code = decodeQrFromJimpImage(jsQR, image);
+            if (code?.data) return { rawData: code.data };
+            if (pageIdx >= 5) break;
+        }
+        return { rawData: null };
+    }
+
+    if (mime.startsWith('image/') || /\.(png|jpe?g|bmp|tiff?|gif)$/i.test(name)) {
+        const image = await Jimp.fromBuffer(file.buffer);
+        const code = decodeQrFromJimpImage(jsQR, image);
+        return { rawData: code?.data || null };
+    }
+
+    return { unsupportedFormat: 'Unsupported file format. Please upload PNG, JPG/JPEG, or PDF.' };
+}
+
+function runLedgerMulterSingle(req, res, next) {
+    upload.single('ledgerFile')(req, res, (err) => {
+        if (!err) return next();
+        const msg = err.code === 'LIMIT_FILE_SIZE'
+            ? 'File size exceeds the 5MB limit.'
+            : (err.message || 'Invalid upload file.');
+        return res.status(400).json({ error: msg });
+    });
+}
+
 // Generate Ledger QR Verification Data
 router.get('/candidate/ledger-qr-data/:id', requireAuth, requireOwnerOrAdmin('id'), async (req, res) => {
     const { id } = req.params;
@@ -389,24 +483,7 @@ router.get('/candidate/ledger-qr-data/:id', requireAuth, requireOwnerOrAdmin('id
     }
     
     try {
-        let student = null;
-        if (dbState.useMongo) {
-            if (mongoose.Types.ObjectId.isValid(id)) {
-                student = await CandidateModel.findById(id).select('studentId name').lean();
-            }
-            if (!student) {
-                student = await CandidateModel.findOne({
-                    $or: [
-                        { studentId: id },
-                        { studentId: new RegExp(`^${id}$`, 'i') },
-                        { id: id }
-                    ]
-                }).select('studentId name').lean();
-            }
-        } else {
-            const db = getJSONData();
-            student = (db.candidates || []).find(c => c.id === id || c._id === id || c.studentId === id || (c.studentId && c.studentId.toUpperCase() === id.toUpperCase()));
-        }
+        const student = await findCandidateRecordByParam(id);
         
         if (!student) {
             return res.json({
@@ -430,15 +507,20 @@ router.get('/candidate/ledger-qr-data/:id', requireAuth, requireOwnerOrAdmin('id
         const SECRET_KEY = process.env.SECRET_KEY || 'bics_portal_secure_secret_key_2026';
         const payloadText = studentId + '_' + type + '_' + gradesCount;
         const hash = crypto.createHmac('sha256', SECRET_KEY).update(payloadText).digest('hex').substring(0, 16);
-        
-        return res.json({
-            success: true,
+        const qrPayload = {
             studentId,
             studentName: student.name,
             examType: type,
             gradesCount,
             signature: hash,
             verifiedAt: new Date().toISOString()
+        };
+        const qrDataUri = `data:image/png;base64,${qrImage.imageSync(JSON.stringify(qrPayload), { type: 'png', size: 6, margin: 2 }).toString('base64')}`;
+        
+        return res.json({
+            success: true,
+            ...qrPayload,
+            qrDataUri
         });
     } catch (e) {
         console.error("Error in ledger-qr-data:", e);
@@ -452,7 +534,7 @@ router.get('/candidate/ledger-qr-data/:id', requireAuth, requireOwnerOrAdmin('id
 });
 
 // Upload Signed Ledger
-router.post('/candidate/upload-ledger/:id', requireAuth, requireOwnerOrAdmin('id'), upload.single('ledgerFile'), async (req, res) => {
+router.post('/candidate/upload-ledger/:id', requireAuth, requireOwnerOrAdmin('id'), runLedgerMulterSingle, async (req, res) => {
     const { id } = req.params;
     const { type } = req.body;
     
@@ -461,55 +543,42 @@ router.post('/candidate/upload-ledger/:id', requireAuth, requireOwnerOrAdmin('id
         if (!file) return res.status(400).json({ error: "Ledger file is required." });
         if (type !== 'mid' && type !== 'end') return res.status(400).json({ error: "Invalid feedback/ledger type specified." });
 
-        let student;
-        if (dbState.useMongo) {
-            student = await CandidateModel.findById(id);
-        } else {
-            const db = getJSONData();
-            student = (db.candidates || []).find(c => c.id === id || c._id === id);
-        }
+        const student = await findCandidateRecordByParam(id);
         if (!student) return res.status(404).json({ error: "Candidate profile not found." });
 
         let qrValid = false;
         let qrScanError = "No security QR code detected. Please ensure you print the official ledger from the portal, scan/photograph it clearly without blur, and re-upload.";
         
         try {
-            const jsQR = require('jsqr');
-            const { Jimp } = require('jimp');
-            
-            let imgBuffer = null;
-            if (file.mimetype === 'application/pdf' || file.originalname.toLowerCase().endsWith('.pdf')) {
-                const { pdf } = await import('pdf-to-img');
-                const document = await pdf(file.buffer, { scale: 3.0 });
-                for await (const pageImg of document) {
-                    imgBuffer = pageImg;
-                    break;
-                }
-            } else if (file.mimetype.startsWith('image/') || /\.(png|jpe?g)$/i.test(file.originalname)) {
-                imgBuffer = file.buffer;
+            const scanResult = await extractQrPayloadFromUploadedLedger(file);
+            if (scanResult.unsupportedFormat) {
+                return res.status(400).json({ error: scanResult.unsupportedFormat });
             }
-            
-            if (imgBuffer) {
-                const image = await Jimp.read(imgBuffer);
-                const { width, height } = image.bitmap;
-                const rgbaBuffer = image.bitmap.data;
-                const code = jsQR(new Uint8ClampedArray(rgbaBuffer), width, height);
-                
-                if (code && code.data) {
-                    try {
-                        const qrData = JSON.parse(code.data);
-                        const SECRET_KEY = process.env.SECRET_KEY || 'bics_portal_secure_secret_key_2026';
-                        const payloadText = qrData.studentId + '_' + qrData.type + '_' + qrData.gradesCount;
-                        const expectedHash = crypto.createHmac('sha256', SECRET_KEY).update(payloadText).digest('hex').substring(0, 16);
-                        
-                        if (qrData.studentId === student.studentId && qrData.type === type && qrData.hash === expectedHash) {
-                            qrValid = true;
-                        } else {
-                            qrScanError = "Tamper Detection Alert: Coursework Ledger QR signature mismatch. Please print the unmodified document.";
-                        }
-                    } catch (parseErr) {
-                        qrScanError = "Decryption Error: QR code does not contain a valid BICS security payload.";
+            if (scanResult.rawData) {
+                try {
+                    const qrData = JSON.parse(scanResult.rawData);
+                    const qrStudentId = String(qrData.studentId || '').trim();
+                    const candStudentId = String(student.studentId || '').trim();
+                    const qrExamType = String(qrData.examType || qrData.type || '').trim().toLowerCase();
+                    const qrSignature = String(qrData.signature || qrData.hash || '').trim();
+
+                    const SECRET_KEY = process.env.SECRET_KEY || 'bics_portal_secure_secret_key_2026';
+                    const payloadText = `${qrStudentId}_${qrExamType}_${qrData.gradesCount}`;
+                    const expectedHash = crypto.createHmac('sha256', SECRET_KEY).update(payloadText).digest('hex').substring(0, 16);
+
+                    if (
+                        qrStudentId &&
+                        candStudentId &&
+                        qrStudentId.toUpperCase() === candStudentId.toUpperCase() &&
+                        qrExamType === type &&
+                        timingSafeCodeMatch(expectedHash, qrSignature)
+                    ) {
+                        qrValid = true;
+                    } else {
+                        qrScanError = "Tamper Detection Alert: Coursework Ledger QR signature mismatch. Please print the unmodified document.";
                     }
+                } catch (parseErr) {
+                    qrScanError = "Decryption Error: QR code does not contain a valid BICS security payload.";
                 }
             }
         } catch (qrErr) {
@@ -534,7 +603,8 @@ router.post('/candidate/upload-ledger/:id', requireAuth, requireOwnerOrAdmin('id
                 if (!fs.existsSync(uploadsDir)) {
                     fs.mkdirSync(uploadsDir, { recursive: true });
                 }
-                const fileName = `ledger-${type}-${id}-${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`;
+                const targetId = student._id || student.id || id;
+                const fileName = `ledger-${type}-${targetId}-${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`;
                 const filePath = path.join(uploadsDir, fileName);
                 fs.writeFileSync(filePath, file.buffer);
                 const host = `${req.protocol}://${req.get('host')}`;
@@ -544,23 +614,19 @@ router.post('/candidate/upload-ledger/:id', requireAuth, requireOwnerOrAdmin('id
 
         if (dbState.useMongo) {
             const updateField = type === 'mid' ? { midSemLedgerUrl: fileUrl } : { endSemLedgerUrl: fileUrl };
-            const student = await CandidateModel.findByIdAndUpdate(id, updateField, { new: true });
-            if (!student) return res.status(404).json({ error: "Candidate not found." });
-            await logSystemAction(student.name || 'candidate', 'LEDGER_UPLOADED', `Uploaded signed ${type} semester ledger`, 'info');
-            return res.json({ success: true, student });
+            const updatedStudent = await CandidateModel.findByIdAndUpdate(student._id, updateField, { new: true });
+            if (!updatedStudent) return res.status(404).json({ error: "Candidate not found." });
+            await logSystemAction(updatedStudent.name || 'candidate', 'LEDGER_UPLOADED', `Uploaded signed ${type} semester ledger`, 'info');
+            return res.json({ success: true, student: sanitizeCandidate(updatedStudent) });
         } else {
-            const db = getJSONData();
-            const student = (db.candidates || []).find(c => c.id === id || c._id === id);
-            if (!student) return res.status(404).json({ error: "Candidate not found." });
-            
             if (type === 'mid') {
                 student.midSemLedgerUrl = fileUrl;
             } else {
                 student.endSemLedgerUrl = fileUrl;
             }
-            saveJSONData(db);
+            await persistCandidateRecordJson(student);
             await logSystemAction(student.name || 'candidate', 'LEDGER_UPLOADED', `Uploaded signed ${type} semester ledger`, 'info');
-            return res.json({ success: true, student });
+            return res.json({ success: true, student: sanitizeCandidate(student) });
         }
     } catch (err) {
         console.error("Ledger upload failed:", err);
