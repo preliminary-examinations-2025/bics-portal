@@ -520,12 +520,13 @@ function findSubmissionForStudent(cand, existingSm, subMap) {
     return subMap.get(sId) || subMap.get(candId) || subMap.get(candName) || null;
 }
 
-function findCounterfoilForStudent(cand, existingSm, counterfoils, examType) {
+function findCounterfoilForStudent(cand, existingSm, counterfoils, examType, semesterCode = null) {
     if (!Array.isArray(counterfoils) || counterfoils.length === 0) return null;
 
     const sId = String(cand?.studentId || cand?.registrationData?.studentId || cand?.rollNo || cand?._id || existingSm?.studentId || '').toUpperCase().trim();
     const candId = String(cand?._id || cand?.id || '').toUpperCase().trim();
     const candName = String(cand?.name || cand?.registrationData?.preferredName || cand?.registrationData?.fullName || existingSm?.studentName || '').toLowerCase().trim();
+    const targetSem = semesterCode ? String(semesterCode).toUpperCase().trim() : null;
 
     return counterfoils.find(c => {
         const isExamMatch = c.examType === examType || 
@@ -533,11 +534,18 @@ function findCounterfoilForStudent(cand, existingSm, counterfoils, examType) {
             (examType === 'endsem' && c.examinationName?.toLowerCase().includes('end'));
         if (!isExamMatch) return false;
 
+        if (targetSem) {
+            const cfSem = String(c.semesterCode || 'SEM-1').toUpperCase().trim();
+            if (cfSem !== targetSem) return false;
+        }
+
         const cfStudentId = String(c.studentId || '').toUpperCase().trim();
+        const cfCandId = String(c.candidateId || '').toUpperCase().trim();
         const cfName = String(c.studentName || '').toLowerCase().trim();
 
         return (
             (cfStudentId && (cfStudentId === sId || cfStudentId === candId)) ||
+            (cfCandId && candId && cfCandId === candId) ||
             (cfName && candName && cfName === candName)
         );
     }) || null;
@@ -764,7 +772,7 @@ function calculateMarksLedgerEntry(m, typeOrCourseDef) {
 
     // 2. Mid Semester Test (MST) Computation
     let scaledMst = 0;
-    const wMst = Math.min(40, Math.max(0, Number(m.mstWritten || 0)));
+    const wMst = m.mstWrittenStatus === 'rejected' ? 0 : Math.min(40, Math.max(0, Number(m.mstWritten || 0)));
     if (isTheory) {
         // Theory: MST 40m graded to mstMaxWeight (default 30m)
         scaledMst = truncateToTwoDigits((wMst / 40) * mstMaxWeight);
@@ -778,7 +786,7 @@ function calculateMarksLedgerEntry(m, typeOrCourseDef) {
 
     // 3. End Semester Exam (ESE) Computation
     let scaledEse = 0;
-    const wEse = Math.min(100, Math.max(0, Number(m.eseWritten || 0)));
+    const wEse = m.eseWrittenStatus === 'rejected' ? 0 : Math.min(100, Math.max(0, Number(m.eseWritten || 0)));
     if (isTheory) {
         // Theory: ESE 100m graded down to eseMaxWeight (default 50m)
         scaledEse = truncateToTwoDigits((wEse / 100) * eseMaxWeight);

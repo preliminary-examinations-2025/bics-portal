@@ -1,10 +1,12 @@
 const mongoose = require('mongoose');
 
 const CounterfoilSubmissionSchema = new mongoose.Schema({
+    candidateId: { type: String, default: '' },
     studentId: { type: String, required: true },
     studentName: { type: String, required: true },
     courseCode: { type: String, required: true },
     courseName: { type: String, required: true },
+    semesterCode: { type: String, default: 'SEM-1' },
     examType: { type: String, enum: ['midsem', 'endsem'], required: true },
     examinationName: { type: String, required: true },
     questionMarks: [{

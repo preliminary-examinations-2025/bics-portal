@@ -12,9 +12,26 @@ const FALLBACK_COURSES = [
 ];
 
 export default function CounterfoilView({ user, studentProfile, systemConfig, courses = [] }) {
-  const STANDARD_COURSES = (Array.isArray(courses) && courses.length > 0)
-    ? courses.map(c => ({ code: c.code || c.courseCode, name: c.name || c.courseName }))
-    : FALLBACK_COURSES;
+  const activeSemesterCode = String(systemConfig?.activeSemesterCode || 'SEM-1').trim().toUpperCase();
+
+  const STANDARD_COURSES = React.useMemo(() => {
+    if (Array.isArray(courses) && courses.length > 0) {
+      return courses.map(c => ({
+        code: String(c.code || c.courseCode || '').trim().toUpperCase(),
+        name: c.name || c.courseName || c.code,
+        courseType: c.courseType || (String(c.code || '').toUpperCase().endsWith('L') ? 'lab' : 'theory'),
+        semesterCode: String(c.semesterCode || activeSemesterCode).trim().toUpperCase(),
+        isRepeatAssignment: Boolean(c.isRepeatAssignment || c.isRepeatCourse)
+      }));
+    }
+    return FALLBACK_COURSES.map(c => ({
+      ...c,
+      courseType: c.code.endsWith('L') ? 'lab' : 'theory',
+      semesterCode: activeSemesterCode,
+      isRepeatAssignment: false
+    }));
+  }, [courses, activeSemesterCode]);
+
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -22,9 +39,17 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
   const [marks, setMarks] = useState({});
   const [notice, setNotice] = useState({ type: '', msg: '' });
 
-  const candidateObjId = user?.id || user?._id || studentProfile?.id || studentProfile?._id;
-  const studentId = candidateObjId || studentProfile?.studentId || user?.studentId || user?.username || 'STU1001';
-  const studentName = studentProfile?.preferredName || studentProfile?.name || user?.name || 'Demo Candidate';
+  const candidateObjId = user?.id || user?._id || studentProfile?.id || studentProfile?._id || '';
+  const studentId = String(
+    studentProfile?.studentId ||
+    studentProfile?.registrationData?.studentId ||
+    studentProfile?.rollNo ||
+    user?.studentId ||
+    user?.username ||
+    ''
+  ).trim().toUpperCase();
+  const lookupId = candidateObjId || studentId;
+  const studentName = studentProfile?.registrationData?.preferredName || studentProfile?.name || studentProfile?.registrationData?.fullName || user?.name || 'Candidate';
 
   const isCounterfoilActive = systemConfig?.counterfoilActive !== false;
   const examType = systemConfig?.examType === 'endsem' ? 'endsem' : 'midsem';
@@ -36,14 +61,25 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
   const maxPerQuestion = examType === 'midsem' ? 10 : 20;
   const maxTotalScore = questionCount * maxPerQuestion;
 
+  // Keep activeCourseCode valid when dynamic course catalog or semester changes
+  useEffect(() => {
+    if (STANDARD_COURSES.length > 0 && !STANDARD_COURSES.some(c => c.code === activeCourseCode)) {
+      setActiveCourseCode(STANDARD_COURSES[0].code);
+    }
+  }, [STANDARD_COURSES, activeCourseCode]);
+
   // Fetch candidate's submissions
   const fetchSubmissions = async () => {
+    if (!lookupId) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE}/counterfoil/my-submissions/${encodeURIComponent(candidateObjId || studentId)}`);
+      const res = await fetch(`${API_BASE}/counterfoil/my-submissions/${encodeURIComponent(lookupId)}?semesterCode=${encodeURIComponent(activeSemesterCode)}`);
       if (res.ok) {
         const data = await res.json();
-        setSubmissions(data || []);
+        setSubmissions(Array.isArray(data) ? data : []);
       }
     } catch (err) {
       console.error('Failed to fetch counterfoil submissions:', err);
@@ -54,34 +90,44 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
 
   useEffect(() => {
     fetchSubmissions();
-  }, [candidateObjId, studentId]);
+  }, [lookupId, studentId, activeSemesterCode]);
+
+  const activeCourse = STANDARD_COURSES.find(c => c.code === activeCourseCode) || {
+    code: activeCourseCode,
+    name: 'Course',
+    semesterCode: activeSemesterCode,
+    courseType: 'theory',
+    isRepeatAssignment: false
+  };
+
+  const courseMatchesSubmission = (sub, cCode, semCode) => {
+    if (!sub) return false;
+    const subCode = String(sub.courseCode || '').trim().toUpperCase();
+    const subSem = String(sub.semesterCode || 'SEM-1').trim().toUpperCase();
+    const targetSem = String(semCode || activeSemesterCode).trim().toUpperCase();
+    return subCode === cCode && sub.examType === examType && subSem === targetSem;
+  };
 
   // Load marks state when active course changes or submissions update
   useEffect(() => {
-    const existingSub = submissions.find(
-      s => s.courseCode === activeCourseCode && s.examType === examType
-    );
+    const targetSem = activeCourse.semesterCode || activeSemesterCode;
+    const existingSub = submissions.find(s => courseMatchesSubmission(s, activeCourseCode, targetSem));
 
     const initialMarks = {};
     for (let i = 1; i <= questionCount; i++) {
       if (existingSub?.questionMarks) {
-        const qm = existingSub.questionMarks.find(q => q.questionNo === i);
-        initialMarks[`q${i}`] = qm ? qm.obtainedMarks : '';
+        const qm = existingSub.questionMarks.find(q => Number(q.questionNo) === i);
+        initialMarks[`q${i}`] = qm !== undefined ? qm.obtainedMarks : '';
       } else {
         initialMarks[`q${i}`] = '';
       }
     }
     setMarks(initialMarks);
     setNotice({ type: '', msg: '' });
-  }, [activeCourseCode, submissions, examType, questionCount]);
-
-  const activeCourse = STANDARD_COURSES.find(c => c.code === activeCourseCode) || {
-    code: activeCourseCode,
-    name: 'Course'
-  };
+  }, [activeCourseCode, activeCourse.semesterCode, submissions, examType, questionCount, activeSemesterCode]);
 
   const currentSubmission = submissions.find(
-    s => s.courseCode === activeCourseCode && s.examType === examType
+    s => courseMatchesSubmission(s, activeCourseCode, activeCourse.semesterCode || activeSemesterCode)
   );
 
   const isApproved = currentSubmission?.status === 'approved';
@@ -144,10 +190,11 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           candidateId: candidateObjId,
-          studentId,
+          studentId: studentId || candidateObjId,
           studentName,
           courseCode: activeCourse.code,
           courseName: activeCourse.name,
+          semesterCode: activeCourse.semesterCode || activeSemesterCode,
           examType,
           examinationName: examName,
           questionMarks: questionMarksPayload
@@ -354,11 +401,11 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
             </div>
             <div>
               <span style={{ fontSize: '7.5pt', fontWeight: 'bold', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Student ID / Reg. No.</span>
-              <div style={{ fontSize: '10pt', fontWeight: 'bold', color: '#0284c7', fontFamily: 'Fira Code, monospace', marginTop: '2px' }}>{studentId}</div>
+              <div style={{ fontSize: '10pt', fontWeight: 'bold', color: '#1e3a8a', fontFamily: 'Fira Code, monospace', marginTop: '2px' }}>{studentId || '—'}</div>
             </div>
             <div>
               <span style={{ fontSize: '7.5pt', fontWeight: 'bold', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Active Examination</span>
-              <div style={{ fontSize: '9.5pt', fontWeight: '600', color: '#334155', marginTop: '2px' }}>{examName}</div>
+              <div style={{ fontSize: '9.5pt', fontWeight: '600', color: '#334155', marginTop: '2px' }}>{examName} ({activeSemesterCode})</div>
             </div>
             <div>
               <span style={{ fontSize: '7.5pt', fontWeight: 'bold', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Max Total Marks</span>
@@ -369,7 +416,7 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
           {/* COURSE SELECTOR TABS */}
           <div>
             <div style={{ fontSize: '8.5pt', fontWeight: 'bold', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '10px' }}>
-              Select Registered Course
+              Select Registered Course ({activeSemesterCode})
             </div>
             <div style={{
               display: 'grid',
@@ -377,7 +424,7 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
               gap: '12px'
             }}>
               {STANDARD_COURSES.map(course => {
-                const sub = submissions.find(s => s.courseCode === course.code && s.examType === examType);
+                const sub = submissions.find(s => courseMatchesSubmission(s, course.code, course.semesterCode));
                 const isSelected = activeCourseCode === course.code;
 
                 return (
@@ -389,24 +436,40 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
                       textAlign: 'left',
                       padding: '14px 16px',
                       borderRadius: '8px',
-                      border: isSelected ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                      backgroundColor: isSelected ? '#f0f9ff' : '#ffffff',
+                      border: isSelected ? '2px solid #93c5fd' : '1px solid #cbd5e1',
+                      backgroundColor: isSelected ? '#f0f7ff' : '#ffffff',
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
-                      boxShadow: isSelected ? '0 2px 6px rgba(2, 132, 199, 0.12)' : 'none'
+                      boxShadow: isSelected ? '0 2px 6px rgba(59, 130, 246, 0.08)' : 'none'
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                      <span style={{
-                        fontSize: '8pt',
-                        fontWeight: 'bold',
-                        color: '#0284c7',
-                        backgroundColor: '#e0f2fe',
-                        padding: '2px 6px',
-                        borderRadius: '4px'
-                      }}>
-                        {course.code}
-                      </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                        <span style={{
+                          fontSize: '8pt',
+                          fontWeight: 'bold',
+                          color: '#1e40af',
+                          backgroundColor: '#eff6ff',
+                          border: '1px solid #dbeafe',
+                          padding: '2px 6px',
+                          borderRadius: '4px'
+                        }}>
+                          {course.code}
+                        </span>
+                        {course.isRepeatAssignment && (
+                          <span style={{
+                            fontSize: '7pt',
+                            fontWeight: 'bold',
+                            color: '#9a3412',
+                            backgroundColor: '#fff7ed',
+                            border: '1px solid #fed7aa',
+                            padding: '1px 5px',
+                            borderRadius: '4px'
+                          }}>
+                            Repeat
+                          </span>
+                        )}
+                      </div>
                       {renderStatusBadge(sub?.status)}
                     </div>
                     <div style={{ fontSize: '9.5pt', fontWeight: 'bold', color: '#0f172a', lineHeight: '1.3' }}>
@@ -533,7 +596,7 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
                 </div>
                 <div>
                   <span style={{ fontSize: '7.5pt', color: '#64748b', fontWeight: '500', display: 'block' }}>Student ID</span>
-                  <span style={{ fontSize: '9pt', fontWeight: 'bold', color: '#0284c7', fontFamily: 'Fira Code, monospace' }}>{studentId}</span>
+                  <span style={{ fontSize: '9pt', fontWeight: 'bold', color: '#1e3a8a', fontFamily: 'Fira Code, monospace' }}>{studentId || '—'}</span>
                 </div>
                 <div>
                   <span style={{ fontSize: '7.5pt', color: '#64748b', fontWeight: '500', display: 'block' }}>Course Code</span>
@@ -664,17 +727,17 @@ export default function CounterfoilView({ user, studentProfile, systemConfig, co
                 {!isApproved && (
                   <button
                     type="submit"
-                    disabled={saving}
+                    disabled={saving || !lookupId}
                     style={{
                       padding: '8px 20px',
-                      backgroundColor: '#0284c7',
-                      color: '#ffffff',
+                      backgroundColor: '#eff6ff',
+                      color: '#1e3a8a',
                       fontSize: '9pt',
                       fontWeight: 'bold',
-                      border: 'none',
+                      border: '1px solid #bfdbfe',
                       borderRadius: '6px',
-                      cursor: 'pointer',
-                      opacity: saving ? 0.6 : 1,
+                      cursor: saving || !lookupId ? 'not-allowed' : 'pointer',
+                      opacity: saving || !lookupId ? 0.6 : 1,
                       transition: 'background-color 0.15s ease'
                     }}
                   >

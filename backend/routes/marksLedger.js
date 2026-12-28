@@ -301,21 +301,35 @@ router.get('/ledger/:courseCode', async (req, res) => {
             const existing = existingMap.get(sId) || {};
 
             // Auto-fetch Written MST (Midsem) counterfoil
-            const mstCf = findCounterfoilForStudent(cand, existing, counterfoils, 'midsem');
+            const mstCf = findCounterfoilForStudent(cand, existing, counterfoils, 'midsem', semesterCode);
             let mstWritten = Number(existing.mstWritten || 0);
             let mstWrittenStatus = existing.mstWrittenStatus || 'manual';
             if (mstCf) {
-                mstWritten = Number(mstCf.totalObtained || 0);
-                mstWrittenStatus = mstCf.status === 'approved' ? 'approved' : (mstCf.status === 'rejected' ? 'rejected' : 'pending_approval');
+                if (mstCf.status === 'rejected') {
+                    if (!(existing.mstWrittenStatus === 'manual' && Number(existing.mstWritten || 0) > 0)) {
+                        mstWritten = 0;
+                        mstWrittenStatus = 'rejected';
+                    }
+                } else {
+                    mstWritten = Number(mstCf.totalObtained || 0);
+                    mstWrittenStatus = mstCf.status === 'approved' ? 'approved' : 'pending_approval';
+                }
             }
 
             // Auto-fetch Written ESE (Endsem) counterfoil
-            const eseCf = findCounterfoilForStudent(cand, existing, counterfoils, 'endsem');
+            const eseCf = findCounterfoilForStudent(cand, existing, counterfoils, 'endsem', semesterCode);
             let eseWritten = Number(existing.eseWritten || 0);
             let eseWrittenStatus = existing.eseWrittenStatus || 'manual';
             if (eseCf) {
-                eseWritten = Number(eseCf.totalObtained || 0);
-                eseWrittenStatus = eseCf.status === 'approved' ? 'approved' : (eseCf.status === 'rejected' ? 'rejected' : 'pending_approval');
+                if (eseCf.status === 'rejected') {
+                    if (!(existing.eseWrittenStatus === 'manual' && Number(existing.eseWritten || 0) > 0)) {
+                        eseWritten = 0;
+                        eseWrittenStatus = 'rejected';
+                    }
+                } else {
+                    eseWritten = Number(eseCf.totalObtained || 0);
+                    eseWrittenStatus = eseCf.status === 'approved' ? 'approved' : 'pending_approval';
+                }
             }
 
             // Theory Quizzes

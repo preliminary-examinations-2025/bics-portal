@@ -9,6 +9,7 @@ const {
 const pdfCommon = require('./pdfCommon');
 const { generateSemesterTranscriptPdfBuffer } = require('./transcriptPdf');
 const { generateReEseAdmitCardPdfBuffer } = require('./reEseAdmitCardPdf');
+const { generateUndertakingPdfBuffer, buildUndertakingRefId } = require('./undertakingPdf');
 
 module.exports = {
     generateHallTicketPdfBuffer,
@@ -22,5 +23,7 @@ module.exports = {
     persistOtrfPdfArtifact,
     generateSemesterTranscriptPdfBuffer,
     generateReEseAdmitCardPdfBuffer,
+    generateUndertakingPdfBuffer,
+    buildUndertakingRefId,
     pdfCommon
 };

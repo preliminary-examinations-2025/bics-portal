@@ -52,7 +52,7 @@ import AdminEmails from './pages/admin/AdminEmails';
 import AdminKataManager from './pages/admin/AdminKataManager';
 import AdminMediaDrive from './pages/admin/AdminMediaDrive';
 import AdminSystemHealth from './pages/admin/AdminSystemHealth';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { API_BASE, getAuthToken, setAuthToken, clearAuthToken, safeReadJson } from './api/client';
 import { 
@@ -1418,26 +1418,80 @@ function PortalApp() {
   const [adminMessage, setAdminMessage] = useState('');
   const [adminError, setAdminError] = useState('');
 
-  // Student registration inputs
-  const [regForm, setRegForm] = useState({
+  const createInitialRegForm = () => ({
+    legalName: '',
     preferredName: '',
     dob: '',
+    gender: '',
+    bloodGroup: '',
+    nationality: 'Indian',
+    motherTongue: '',
+    abcApaarId: '',
+    govtIdType: '',
+    govtIdLast4: '',
     permanentAddress: '',
     localAddress: '',
     billingAddress: '',
+    residenceType: 'Day Scholar (With Family)',
+    hostelBlockOrPgDetails: '',
+    permStruct: { line1: '', line2: '', city: '', district: '', state: '', pincode: '', country: 'India' },
+    localStruct: { line1: '', line2: '', city: '', district: '', state: '', pincode: '', country: 'India' },
+    fatherName: '',
+    fatherOccupation: '',
+    fatherPhone: '',
+    motherName: '',
+    motherOccupation: '',
+    motherPhone: '',
     emergencyName: '',
     emergencyRelation: '',
     emergencyAddress: '',
     emergencyPhone: '',
+    emergencyEmail: '',
     personalPhone: '',
+    alternatePhone: '',
     personalEmail: '',
-    collegeEmail: ''
+    collegeEmail: '',
+    xBoard: '',
+    xSchool: '',
+    xYear: '',
+    xScoreType: 'Percentage',
+    xScoreValue: '',
+    xiiBoard: '',
+    xiiStream: '',
+    xiiInstitution: '',
+    xiiYear: '',
+    xiiScoreType: 'Percentage',
+    xiiScoreValue: '',
+    admissionMode: 'Regular Merit / CAP',
+    priorComputingSkills: [],
+    accommodationRequired: false,
+    accommodationDetails: '',
+    medicalNotes: '',
+    hasPersonalLaptop: 'Yes',
+    preferredOs: 'Windows',
+    githubHandle: ''
   });
+
+  // Student registration inputs
+  const [regForm, setRegForm] = useState(createInitialRegForm);
+  const regDirtyRef = useRef(false);
+  const markRegDirty = useCallback(() => {
+    regDirtyRef.current = true;
+  }, []);
   const [photoFile, setPhotoFile] = useState(null);
   const [sigFile, setSigFile] = useState(null);
   const [undertakingFile, setUndertakingFile] = useState(null);
+  const [supportingDocFile, setSupportingDocFile] = useState(null);
   const [regSuccess, setRegSuccess] = useState('');
   const [regError, setRegError] = useState('');
+  const regSubmissionExtrasRef = useRef({
+    termsAccepted: false,
+    acceptedTermsVersion: 'v2026.2',
+    securityMetadata: {},
+    undertakingRefId: '',
+    draftStorageKey: ''
+  });
+  const [adminRegRemarks, setAdminRegRemarks] = useState('');
 
   const compressImage = (file, maxBytes, callback) => {
     if (!file || !file.type.startsWith('image/')) {
@@ -1548,12 +1602,28 @@ function PortalApp() {
       return;
     }
     setRegError('');
-    if (file.size > 2 * 1024 * 1024) {
-      setRegError("Signed Undertaking PDF file size cannot exceed 2 MB. Please compress your PDF before uploading.");
+    if (file.size > 4 * 1024 * 1024) {
+      setRegError("Signed Undertaking scan cannot exceed 4 MB. Please compress your file before uploading.");
       setUndertakingFile(null);
       e.target.value = '';
     } else {
       setUndertakingFile(file);
+    }
+  };
+
+  const handleSupportingDocChange = (e) => {
+    const file = e.target.files[0];
+    if (!file) {
+      setSupportingDocFile(null);
+      return;
+    }
+    setRegError('');
+    if (file.size > 4 * 1024 * 1024) {
+      setRegError("Supporting document cannot exceed 4 MB.");
+      setSupportingDocFile(null);
+      e.target.value = '';
+    } else {
+      setSupportingDocFile(file);
     }
   };
   const [showRegConfirmModal, setShowRegConfirmModal] = useState(false);
@@ -3579,22 +3649,79 @@ int main() {
       if (data.studentId) {
         fetchStudentSubmissions(data.studentId);
       }
-      // Pre-fill student registration form if they have data
-      if (data.registrationData && data.registrationSubmitted) {
+      // Hydrate registration form ONLY if candidate hasn't started editing in this session AND server actually holds real registration/draft values
+      const rd = data.registrationData || {};
+      const hasMeaningfulServerReg = Boolean(
+        rd.preferredName || rd.dob || rd.collegeEmail || rd.personalPhone || rd.permanentAddress || rd.academics?.classXII?.board
+      );
+      const serverDraftForm = (!data.registrationSubmitted && data.registrationDraft?.form) ? data.registrationDraft.form : null;
+
+      if (!regDirtyRef.current && (hasMeaningfulServerReg || serverDraftForm)) {
+        const defaults = createInitialRegForm();
+        const serverRegMapped = hasMeaningfulServerReg ? {
+          legalName: rd.legalName || data.name || '',
+          preferredName: rd.preferredName || '',
+          dob: rd.dob || '',
+          gender: rd.gender || '',
+          bloodGroup: rd.bloodGroup || '',
+          nationality: rd.nationality || 'Indian',
+          motherTongue: rd.motherTongue || '',
+          abcApaarId: rd.abcApaarId || '',
+          govtIdType: rd.govtIdType || '',
+          govtIdLast4: rd.govtIdLast4 || '',
+          permanentAddress: rd.permanentAddress || '',
+          localAddress: rd.localAddress || '',
+          billingAddress: rd.billingAddress || '',
+          residenceType: rd.residenceType || 'Day Scholar (With Family)',
+          hostelBlockOrPgDetails: rd.hostelBlockOrPgDetails || '',
+          permStruct: rd.structuredAddresses?.permanent && Object.keys(rd.structuredAddresses.permanent).length > 0
+            ? { ...defaults.permStruct, ...rd.structuredAddresses.permanent }
+            : { ...defaults.permStruct, line1: rd.permanentAddress || '' },
+          localStruct: rd.structuredAddresses?.local && Object.keys(rd.structuredAddresses.local).length > 0
+            ? { ...defaults.localStruct, ...rd.structuredAddresses.local }
+            : { ...defaults.localStruct, line1: rd.localAddress || '' },
+          fatherName: rd.parents?.fatherName || '',
+          fatherOccupation: rd.parents?.fatherOccupation || '',
+          fatherPhone: rd.parents?.fatherPhone || '',
+          motherName: rd.parents?.motherName || '',
+          motherOccupation: rd.parents?.motherOccupation || '',
+          motherPhone: rd.parents?.motherPhone || '',
+          emergencyName: rd.emergencyContact?.name || '',
+          emergencyRelation: rd.emergencyContact?.relationship || '',
+          emergencyAddress: rd.emergencyContact?.address || '',
+          emergencyPhone: rd.emergencyContact?.phone || '',
+          emergencyEmail: rd.emergencyContact?.email || '',
+          personalPhone: rd.personalPhone || '',
+          alternatePhone: rd.alternatePhone || '',
+          personalEmail: rd.personalEmail || '',
+          collegeEmail: rd.collegeEmail || '',
+          xBoard: rd.academics?.classX?.board || '',
+          xSchool: rd.academics?.classX?.school || '',
+          xYear: rd.academics?.classX?.passingYear || '',
+          xScoreType: rd.academics?.classX?.scoreType || 'Percentage',
+          xScoreValue: rd.academics?.classX?.scoreValue || '',
+          xiiBoard: rd.academics?.classXII?.board || '',
+          xiiStream: rd.academics?.classXII?.stream || '',
+          xiiInstitution: rd.academics?.classXII?.institution || '',
+          xiiYear: rd.academics?.classXII?.passingYear || '',
+          xiiScoreType: rd.academics?.classXII?.scoreType || 'Percentage',
+          xiiScoreValue: rd.academics?.classXII?.scoreValue || '',
+          admissionMode: rd.academics?.admissionMode || 'Regular Merit / CAP',
+          priorComputingSkills: Array.isArray(rd.academics?.priorComputingSkills) ? rd.academics.priorComputingSkills : [],
+          accommodationRequired: Boolean(rd.accommodations?.required),
+          accommodationDetails: rd.accommodations?.details || '',
+          medicalNotes: rd.medicalNotes || '',
+          hasPersonalLaptop: rd.technicalProfile?.hasPersonalLaptop || 'Yes',
+          preferredOs: rd.technicalProfile?.preferredOs || 'Windows',
+          githubHandle: rd.technicalProfile?.githubHandle || ''
+        } : {};
         setRegForm({
-          preferredName: data.registrationData.preferredName || '',
-          dob: data.registrationData.dob || '',
-          permanentAddress: data.registrationData.permanentAddress || '',
-          localAddress: data.registrationData.localAddress || '',
-          billingAddress: data.registrationData.billingAddress || '',
-          emergencyName: data.registrationData.emergencyContact?.name || '',
-          emergencyRelation: data.registrationData.emergencyContact?.relationship || '',
-          emergencyAddress: data.registrationData.emergencyContact?.address || '',
-          emergencyPhone: data.registrationData.emergencyContact?.phone || '',
-          personalPhone: data.registrationData.personalPhone || '',
-          personalEmail: data.registrationData.personalEmail || '',
-          collegeEmail: data.registrationData.collegeEmail || ''
+          ...defaults,
+          ...serverRegMapped,
+          ...(serverDraftForm || {})
         });
+      } else if (!regDirtyRef.current && data.name) {
+        setRegForm(prev => prev.legalName ? prev : { ...prev, legalName: data.name });
       }
       return data;
     } catch (e) {
@@ -3798,6 +3925,12 @@ int main() {
       setVerificationCooldown(0);
       setChangePasswordCooldown(0);
       setIsMobileSidebarOpen(false);
+      regDirtyRef.current = false;
+      setRegForm(createInitialRegForm());
+      setPhotoFile(null);
+      setSigFile(null);
+      setUndertakingFile(null);
+      setSupportingDocFile(null);
       clearAuthToken();
       try {
         localStorage.removeItem('bics_session');
@@ -3897,16 +4030,17 @@ int main() {
     }
   };
 
-  const handleVerifyRegistration = async (candId, status) => {
+  const handleVerifyRegistration = async (candId, status, remarks = '') => {
     try {
       const res = await fetch(`${API_BASE}/admin/verify-registration/${candId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status })
+        body: JSON.stringify({ status, remarks })
       });
       const data = await res.json();
       if (data.success) {
         setAdminMessage(`Registration status updated to ${status}`);
+        setAdminRegRemarks('');
         fetchCandidates();
         setSelectedCandidate(null);
       }
@@ -4524,47 +4658,129 @@ int main() {
   };
 
   // Student Actions
-  const handleStudentRegistrationSubmit = (e) => {
+  const handleStudentRegistrationSubmit = (e, extras = {}) => {
     e.preventDefault();
-    if (!photoFile || !sigFile || !undertakingFile) {
-      setRegError("Please select all required files: Profile Photo, Signature image, and Undertaking PDF.");
+    const canReuse = studentProfile?.registrationStatus === 'Rejected' || Boolean(studentProfile?.registrationSubmitted);
+    const existingData = studentProfile?.registrationData || {};
+    const hasPhoto = Boolean(photoFile || (canReuse && existingData.photoUrl));
+    const hasSig = Boolean(sigFile || (canReuse && existingData.signatureUrl));
+    const hasUndertaking = Boolean(undertakingFile || (canReuse && existingData.undertakingUrl));
+    const hasSupport = !regForm.accommodationRequired || Boolean(supportingDocFile || (canReuse && existingData.supportingDocUrl));
+
+    if (!hasPhoto || !hasSig || !hasUndertaking || !hasSupport) {
+      setRegError("Please provide all required files (Photo, Signature, Signed Undertaking Letter, and Supporting Certificate if requested).");
       return;
     }
+
+    regSubmissionExtrasRef.current = {
+      termsAccepted: extras.termsAccepted !== false,
+      acceptedTermsVersion: extras.acceptedTermsVersion || 'v2026.2',
+      securityMetadata: extras.securityMetadata || {},
+      undertakingRefId: extras.undertakingRefId || existingData.undertakingRefId || '',
+      draftStorageKey: extras.draftStorageKey || ''
+    };
+
     setRegError('');
     setRegSuccess('');
     setShowRegConfirmModal(true);
   };
 
   const startStudentRegistrationUpload = async () => {
+    const extras = regSubmissionExtrasRef.current || {};
     const formData = new FormData();
+    formData.append('legalName', regForm.legalName || studentProfile?.name || '');
     formData.append('preferredName', regForm.preferredName);
     formData.append('dob', regForm.dob);
+    formData.append('gender', regForm.gender || '');
+    formData.append('bloodGroup', regForm.bloodGroup || '');
+    formData.append('nationality', regForm.nationality || 'Indian');
+    formData.append('motherTongue', regForm.motherTongue || '');
+    formData.append('abcApaarId', regForm.abcApaarId || '');
+    formData.append('govtIdType', regForm.govtIdType || '');
+    formData.append('govtIdLast4', regForm.govtIdLast4 || '');
     formData.append('permanentAddress', regForm.permanentAddress);
     formData.append('localAddress', regForm.localAddress);
     formData.append('billingAddress', regForm.billingAddress);
+    formData.append('residenceType', regForm.residenceType || 'Day Scholar (With Family)');
+    formData.append('hostelBlockOrPgDetails', regForm.hostelBlockOrPgDetails || '');
+    formData.append('structuredAddresses', JSON.stringify({
+      permanent: regForm.permStruct || {},
+      local: regForm.localStruct || {},
+      billing: { formatted: regForm.billingAddress || '' }
+    }));
+    formData.append('parents', JSON.stringify({
+      fatherName: regForm.fatherName || '',
+      fatherOccupation: regForm.fatherOccupation || '',
+      fatherPhone: regForm.fatherPhone || '',
+      motherName: regForm.motherName || '',
+      motherOccupation: regForm.motherOccupation || '',
+      motherPhone: regForm.motherPhone || ''
+    }));
     formData.append('emergencyName', regForm.emergencyName);
     formData.append('emergencyRelation', regForm.emergencyRelation);
     formData.append('emergencyAddress', regForm.emergencyAddress);
     formData.append('emergencyPhone', regForm.emergencyPhone);
+    formData.append('emergencyEmail', regForm.emergencyEmail || '');
     formData.append('personalPhone', regForm.personalPhone);
+    formData.append('alternatePhone', regForm.alternatePhone || '');
     formData.append('personalEmail', regForm.personalEmail);
     formData.append('collegeEmail', regForm.collegeEmail);
+    formData.append('academics', JSON.stringify({
+      classX: {
+        board: regForm.xBoard || '',
+        school: regForm.xSchool || '',
+        passingYear: regForm.xYear || '',
+        scoreType: regForm.xScoreType || 'Percentage',
+        scoreValue: regForm.xScoreValue || ''
+      },
+      classXII: {
+        board: regForm.xiiBoard || '',
+        stream: regForm.xiiStream || '',
+        institution: regForm.xiiInstitution || '',
+        passingYear: regForm.xiiYear || '',
+        scoreType: regForm.xiiScoreType || 'Percentage',
+        scoreValue: regForm.xiiScoreValue || ''
+      },
+      admissionMode: regForm.admissionMode || '',
+      priorComputingSkills: Array.isArray(regForm.priorComputingSkills) ? regForm.priorComputingSkills : []
+    }));
+    formData.append('accommodations', JSON.stringify({
+      required: Boolean(regForm.accommodationRequired),
+      details: regForm.accommodationDetails || ''
+    }));
+    formData.append('medicalNotes', regForm.medicalNotes || '');
+    formData.append('technicalProfile', JSON.stringify({
+      hasPersonalLaptop: regForm.hasPersonalLaptop || 'Yes',
+      preferredOs: regForm.preferredOs || 'Windows',
+      githubHandle: regForm.githubHandle || ''
+    }));
     formData.append('courses', JSON.stringify(dynamicCourseStrings)); // Active semester + assigned repeat courses
+    formData.append('termsAccepted', String(extras.termsAccepted !== false));
+    formData.append('acceptedTermsVersion', extras.acceptedTermsVersion || 'v2026.2');
+    formData.append('securityMetadata', JSON.stringify(extras.securityMetadata || {}));
+    if (extras.undertakingRefId) {
+      formData.append('undertakingRefId', extras.undertakingRefId);
+    }
 
-    // Append memory-buffers
-    formData.append('photo', photoFile);
-    formData.append('signature', sigFile);
-    formData.append('undertaking', undertakingFile);
+    // Append memory-buffers only if newly selected (existing files reused server-side on rejection resubmission)
+    if (photoFile) formData.append('photo', photoFile);
+    if (sigFile) formData.append('signature', sigFile);
+    if (undertakingFile) formData.append('undertaking', undertakingFile);
+    if (supportingDocFile) formData.append('supportingDoc', supportingDocFile);
 
     try {
-      setRegSuccess("Uploading files and securing registration. Please wait...");
+      setRegSuccess("Uploading documents and securing registration. Please wait...");
       const res = await fetch(`${API_BASE}/candidate/complete-registration/${user.id}`, {
         method: 'POST',
         body: formData
       });
       const data = await res.json();
       if (data.success) {
-        setRegSuccess("Course Registration completed successfully! Your data is now locked.");
+        regDirtyRef.current = false;
+        if (extras.draftStorageKey) {
+          try { localStorage.removeItem(extras.draftStorageKey); } catch {}
+        }
+        setRegSuccess("Course Registration completed successfully! Your profile is now locked for Examination Cell verification.");
         setRegError('');
         fetchStudentProfile();
       } else {
@@ -4906,16 +5122,24 @@ int main() {
               {view === 'register' && (
                 studentProfile && systemConfig ? (
                   <StudentRegistration
+                    apiBase={API_BASE}
                     studentProfile={studentProfile}
                     systemConfig={systemConfig}
                     regError={regError}
                     regSuccess={regSuccess}
                     regForm={regForm}
                     setRegForm={setRegForm}
+                    markRegDirty={markRegDirty}
+                    photoFile={photoFile}
+                    sigFile={sigFile}
+                    undertakingFile={undertakingFile}
+                    supportingDocFile={supportingDocFile}
                     handleStudentRegistrationSubmit={handleStudentRegistrationSubmit}
                     handlePhotoChange={handlePhotoChange}
                     handleSigChange={handleSigChange}
                     handleUndertakingChange={handleUndertakingChange}
+                    handleSupportingDocChange={handleSupportingDocChange}
+                    formatMediaUrl={formatMediaUrl}
                     coursesList={dynamicCourseStrings}
                   />
                 ) : (
@@ -5686,46 +5910,138 @@ int main() {
                     <User size={14} />
                     <span>Core Personal Information</span>
                   </div>
-                  {selectedCandidate.registrationSubmitted ? (
-                    <div className="profile-info-grid" style={{ gridTemplateColumns: '120px 1fr' }}>
-                      <span className="profile-info-label">Full Name:</span>
-                      <span className="profile-info-value">{selectedCandidate.registrationData?.preferredName}</span>
-                      <span className="profile-info-label">Date of Birth:</span>
-                      <span className="profile-info-value">{selectedCandidate.registrationData?.dob}</span>
+                  {(selectedCandidate.registrationSubmitted || selectedCandidate.registrationData?.collegeEmail) ? (
+                    <div className="profile-info-grid" style={{ gridTemplateColumns: '135px 1fr' }}>
+                      <span className="profile-info-label">Legal Name:</span>
+                      <span className="profile-info-value">{selectedCandidate.registrationData?.legalName || selectedCandidate.name || '—'}</span>
+                      <span className="profile-info-label">Preferred Name:</span>
+                      <span className="profile-info-value">{selectedCandidate.registrationData?.preferredName || '—'}</span>
+                      <span className="profile-info-label">DOB / Gender / Blood:</span>
+                      <span className="profile-info-value">
+                        {selectedCandidate.registrationData?.dob || '—'}
+                        {selectedCandidate.registrationData?.gender ? ` • ${selectedCandidate.registrationData.gender}` : ''}
+                        {selectedCandidate.registrationData?.bloodGroup ? ` • ${selectedCandidate.registrationData.bloodGroup}` : ''}
+                      </span>
+                      {(selectedCandidate.registrationData?.abcApaarId || selectedCandidate.registrationData?.govtIdType) && (
+                        <>
+                          <span className="profile-info-label">ABC / ID Ref:</span>
+                          <span className="profile-info-value">
+                            {selectedCandidate.registrationData?.abcApaarId || 'ABC: —'}
+                            {selectedCandidate.registrationData?.govtIdType && ` • ${selectedCandidate.registrationData.govtIdType} (•••${selectedCandidate.registrationData.govtIdLast4 || ''})`}
+                          </span>
+                        </>
+                      )}
                       <span className="profile-info-label">Permanent:</span>
-                      <span className="profile-info-value">{selectedCandidate.registrationData?.permanentAddress}</span>
-                      <span className="profile-info-label">Local Address:</span>
-                      <span className="profile-info-value">{selectedCandidate.registrationData?.localAddress}</span>
-                      <span className="profile-info-label">Personal Phone:</span>
-                      <span className="profile-info-value">{selectedCandidate.registrationData?.personalPhone}</span>
+                      <span className="profile-info-value">{selectedCandidate.registrationData?.permanentAddress || '—'}</span>
+                      <span className="profile-info-label">Local ({selectedCandidate.registrationData?.residenceType || 'Local'}):</span>
+                      <span className="profile-info-value">{selectedCandidate.registrationData?.localAddress || '—'}</span>
+                      {(selectedCandidate.registrationData?.parents?.fatherName || selectedCandidate.registrationData?.parents?.motherName) && (
+                        <>
+                          <span className="profile-info-label">Parents:</span>
+                          <span className="profile-info-value">
+                            F: {selectedCandidate.registrationData?.parents?.fatherName || '—'} {selectedCandidate.registrationData?.parents?.fatherPhone ? `(${selectedCandidate.registrationData.parents.fatherPhone})` : ''}
+                            {' | '}
+                            M: {selectedCandidate.registrationData?.parents?.motherName || '—'} {selectedCandidate.registrationData?.parents?.motherPhone ? `(${selectedCandidate.registrationData.parents.motherPhone})` : ''}
+                          </span>
+                        </>
+                      )}
+                      <span className="profile-info-label">Personal / Alt Mobile:</span>
+                      <span className="profile-info-value">
+                        {selectedCandidate.registrationData?.personalPhone || '—'}
+                        {selectedCandidate.registrationData?.alternatePhone ? ` / ${selectedCandidate.registrationData.alternatePhone}` : ''}
+                      </span>
                       <span className="profile-info-label">College Email:</span>
-                      <span className="profile-info-value">{selectedCandidate.registrationData?.collegeEmail}</span>
+                      <span className="profile-info-value">
+                        {selectedCandidate.registrationData?.collegeEmail || '—'}
+                        {selectedCandidate.registrationEmailVerified && (
+                          <span style={{ marginLeft: '6px', padding: '1px 6px', fontSize: '7.2pt', borderRadius: '999px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontWeight: 600 }}>
+                            OTP Verified
+                          </span>
+                        )}
+                      </span>
+                      {selectedCandidate.registrationData?.academics?.classXII?.board && (
+                        <>
+                          <span className="profile-info-label">Class X / XII:</span>
+                          <span className="profile-info-value">
+                            X: {selectedCandidate.registrationData?.academics?.classX?.board || '—'} ({selectedCandidate.registrationData?.academics?.classX?.scoreValue || '—'})
+                            {' | '}
+                            XII: {selectedCandidate.registrationData?.academics?.classXII?.board} {selectedCandidate.registrationData?.academics?.classXII?.stream || ''} ({selectedCandidate.registrationData?.academics?.classXII?.scoreValue || '—'})
+                          </span>
+                        </>
+                      )}
+                      <span className="profile-info-label">Term / Credits:</span>
+                      <span className="profile-info-value">
+                        {selectedCandidate.registrationData?.semesterName || selectedCandidate.registrationData?.semesterCode || 'Active Term'}
+                        {typeof selectedCandidate.registrationData?.totalCredits === 'number' ? ` (${selectedCandidate.registrationData.totalCredits} Credits)` : ''}
+                      </span>
+                      {selectedCandidate.registrationData?.accommodations?.required && (
+                        <>
+                          <span className="profile-info-label" style={{ color: '#92400e' }}>Accommodation:</span>
+                          <span className="profile-info-value" style={{ color: '#92400e', fontWeight: 600 }}>
+                            Requested: {selectedCandidate.registrationData.accommodations.details || 'See supporting certificate'}
+                          </span>
+                        </>
+                      )}
                     </div>
                   ) : (
                     <p style={{ fontStyle: 'italic', color: '#666' }}>Registration form not submitted yet.</p>
                   )}
                 </div>
 
-                {selectedCandidate.registrationSubmitted && (
+                {(selectedCandidate.registrationSubmitted || selectedCandidate.registrationData?.photoUrl) && (
                   <div style={{ flex: '1 1 250px' }}>
                     <div className="cf-form-section" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <Image size={14} />
-                      <span>Uploaded Attachments</span>
+                      <span>Uploaded Attachments &amp; Attestation</span>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <div>
-                        <span className="cf-label" style={{ display: 'block', marginBottom: '2px' }}>Profile Photo</span>
-                        <img src={formatMediaUrl(selectedCandidate.registrationData?.photoUrl)} alt="Photo" style={{ width: '80px', height: '80px', objectFit: 'cover', border: '1px solid #cbd5e1' }} />
+                      <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                        <div>
+                          <span className="cf-label" style={{ display: 'block', marginBottom: '2px' }}>Official Photo</span>
+                          <img src={formatMediaUrl(selectedCandidate.registrationData?.photoUrl)} alt="Photo" style={{ width: '80px', height: '80px', objectFit: 'cover', border: '1px solid #cbd5e1', borderRadius: '4px' }} />
+                        </div>
+                        <div>
+                          <span className="cf-label" style={{ display: 'block', marginBottom: '2px' }}>Signature</span>
+                          <img src={formatMediaUrl(selectedCandidate.registrationData?.signatureUrl)} alt="Signature" style={{ width: '120px', height: '44px', objectFit: 'contain', border: '1px solid #cbd5e1', backgroundColor: '#fff', borderRadius: '4px' }} />
+                        </div>
                       </div>
-                      <div>
-                        <span className="cf-label" style={{ display: 'block', marginBottom: '2px' }}>Signature</span>
-                        <img src={formatMediaUrl(selectedCandidate.registrationData?.signatureUrl)} alt="Signature" style={{ width: '120px', height: '40px', objectFit: 'contain', border: '1px solid #cbd5e1', backgroundColor: '#fff' }} />
-                      </div>
-                      <div>
-                        <a href={formatMediaUrl(selectedCandidate.registrationData?.undertakingUrl)} target="_blank" rel="noreferrer" className="cf-btn-secondary" style={{ display: 'inline-block', padding: '4px 8px', fontSize: '8.5pt' }}>
-                          <FileText size={12} style={{ verticalAlign: 'middle', marginRight: '4px' }} /> View Undertaking Document
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <a href={formatMediaUrl(selectedCandidate.registrationData?.undertakingUrl)} target="_blank" rel="noreferrer" className="cf-btn-secondary" style={{ display: 'inline-block', padding: '4px 10px', fontSize: '8.5pt' }}>
+                          <FileText size={12} style={{ verticalAlign: 'middle', marginRight: '4px' }} /> View Undertaking Letter
                         </a>
+                        {selectedCandidate.registrationData?.supportingDocUrl && (
+                          <a href={formatMediaUrl(selectedCandidate.registrationData.supportingDocUrl)} target="_blank" rel="noreferrer" className="cf-btn-secondary" style={{ display: 'inline-block', padding: '4px 10px', fontSize: '8.5pt' }}>
+                            <FileText size={12} style={{ verticalAlign: 'middle', marginRight: '4px' }} /> View Supporting Certificate
+                          </a>
+                        )}
                       </div>
+                      {(selectedCandidate.registrationSecurityMetadata?.clientTelemetry?.capturedAt || selectedCandidate.registrationSecurityMetadata?.serverAttestation?.recordedAt) && (
+                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '4px', padding: '8px 10px', fontSize: '7.8pt', color: '#334155', lineHeight: 1.45 }}>
+                          <strong style={{ display: 'block', color: '#0f172a', marginBottom: '3px' }}>
+                            Silent Security &amp; Device Telemetry ({selectedCandidate.registrationSecurityMetadata?.acceptedTermsVersion || 'Terms Accepted'})
+                          </strong>
+                          <div>
+                            <strong>Client IP / Server IP:</strong>{' '}
+                            {selectedCandidate.registrationSecurityMetadata?.clientTelemetry?.ip || '—'} /{' '}
+                            {selectedCandidate.registrationSecurityMetadata?.serverAttestation?.requestIp || '—'}
+                          </div>
+                          <div>
+                            <strong>OS &amp; Browser:</strong>{' '}
+                            {selectedCandidate.registrationSecurityMetadata?.clientTelemetry?.operatingSystem || '—'} •{' '}
+                            {selectedCandidate.registrationSecurityMetadata?.clientTelemetry?.browser || '—'}
+                          </div>
+                          <div>
+                            <strong>Display / Timezone:</strong>{' '}
+                            {selectedCandidate.registrationSecurityMetadata?.clientTelemetry?.screenResolution || '—'} •{' '}
+                            {selectedCandidate.registrationSecurityMetadata?.clientTelemetry?.timezone || '—'}
+                            {selectedCandidate.registrationSecurityMetadata?.clientTelemetry?.osDetails?.isVirtualMachineDetected && (
+                              <span style={{ color: '#92400e', fontWeight: 700, marginLeft: '6px' }}>
+                                (VM: {selectedCandidate.registrationSecurityMetadata.clientTelemetry.osDetails.vmIndicator})
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -5844,25 +6160,61 @@ int main() {
               </div>
 
               {/* VERIFICATION ACTIONS */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #cbd5e1', paddingTop: '15px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px', borderTop: '1px solid #cbd5e1', paddingTop: '15px' }}>
                 <div>
                   <span>Verification Status: </span>
                   <span className={`status-badge ${selectedCandidate.registrationStatus === 'Approved' ? 'status-eligible' : selectedCandidate.registrationStatus === 'Rejected' ? 'status-ineligible' : ''}`} style={{ padding: '3px 8px', fontSize: '9pt' }}>
                     {selectedCandidate.registrationStatus || 'Pending'}
                   </span>
                 </div>
-                <div style={{ display: 'flex', gap: '10px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', flex: '1 1 380px' }}>
                   {selectedCandidate.registrationSubmitted && (
-                    <>
-                      <button className="cf-btn-primary" style={{ backgroundColor: '#dc2626', borderColor: '#b91c1c' }} onClick={() => handleVerifyRegistration(selectedCandidate.id || selectedCandidate._id, 'Rejected')}>
-                        Reject File
-                      </button>
-                      <button className="cf-btn-primary" style={{ backgroundColor: '#16a34a', borderColor: '#15803d' }} onClick={() => handleVerifyRegistration(selectedCandidate.id || selectedCandidate._id, 'Approved')}>
-                        Approve File
-                      </button>
-                    </>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {[
+                        'Unclear handwritten undertaking letter',
+                        'Blurry / non-compliant official photo',
+                        'Incomplete Class X/XII or address details'
+                      ].map(preset => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAdminRegRemarks(preset)}
+                          style={{ fontSize: '7.5pt', padding: '2px 8px', borderRadius: '999px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#475569', cursor: 'pointer' }}
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                    </div>
                   )}
-                  <button className="cf-btn-secondary" onClick={() => setSelectedCandidate(null)}>Close File</button>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {selectedCandidate.registrationSubmitted && (
+                      <>
+                        <input
+                          type="text"
+                          className="cf-input"
+                          style={{ width: '250px', fontSize: '8.5pt' }}
+                          placeholder="Review / rejection remarks..."
+                          value={adminRegRemarks}
+                          onChange={e => setAdminRegRemarks(e.target.value)}
+                        />
+                        <button
+                          className="reg-btn-secondary-subtle"
+                          style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#991b1b' }}
+                          onClick={() => handleVerifyRegistration(selectedCandidate.id || selectedCandidate._id, 'Rejected', adminRegRemarks)}
+                        >
+                          Reject File
+                        </button>
+                        <button
+                          className="reg-btn-secondary-subtle"
+                          style={{ backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', color: '#166534' }}
+                          onClick={() => handleVerifyRegistration(selectedCandidate.id || selectedCandidate._id, 'Approved', adminRegRemarks)}
+                        >
+                          Approve File
+                        </button>
+                      </>
+                    )}
+                    <button className="cf-btn-secondary" onClick={() => { setAdminRegRemarks(''); setSelectedCandidate(null); }}>Close File</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -5883,18 +6235,18 @@ int main() {
             alignItems: 'center',
             zIndex: 1000
           }}>
-            <div className="cf-card" style={{ width: '380px', padding: '15px', margin: 0, border: '1px solid #b9c9fe', boxWith: 'none' }}>
-              <div className="cf-card-title" style={{ marginTop: '-15px', marginLeft: '-15px', marginRight: '-15px', marginBottom: '15px' }}>
+            <div className="cf-card" style={{ width: '400px', padding: '18px', margin: 0, border: '1px solid #cbd5e1', borderRadius: '8px', backgroundColor: '#ffffff' }}>
+              <div className="cf-card-title" style={{ marginTop: '-18px', marginLeft: '-18px', marginRight: '-18px', marginBottom: '16px' }}>
                 Confirm Registration
               </div>
-              <p style={{ fontSize: '9.5pt', marginBottom: '20px', color: '#333', lineHeight: '1.6' }}>
-                Are you sure you want to submit your BICS course registration form? Once submitted, your profile will be locked for verification.
+              <p style={{ fontSize: '9.3pt', marginBottom: '20px', color: '#334155', lineHeight: '1.6' }}>
+                Are you sure you want to submit your BICS course registration dossier? Once submitted, your profile will be locked for Examination Cell verification.
               </p>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button type="button" className="cf-btn-secondary" style={{ flexGrow: 1 }} onClick={() => setShowRegConfirmModal(false)}>
+                <button type="button" className="reg-btn-secondary-subtle" style={{ flexGrow: 1 }} onClick={() => setShowRegConfirmModal(false)}>
                   Cancel
                 </button>
-                <button type="button" className="cf-btn-primary" style={{ flexGrow: 1, color: '#3b5998', borderColor: '#3b5998' }} onClick={() => { setShowRegConfirmModal(false); startStudentRegistrationUpload(); }}>
+                <button type="button" className="reg-btn-primary-subtle" style={{ flexGrow: 1 }} onClick={() => { setShowRegConfirmModal(false); startStudentRegistrationUpload(); }}>
                   Confirm Submit
                 </button>
               </div>

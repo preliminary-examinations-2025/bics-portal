@@ -1,6 +1,6 @@
 import React from 'react';
 import { 
-  Lock, ShieldCheck, BookOpen, Check, X, Flag, ShieldAlert, Clock, Award, ArrowRight 
+  Lock, ShieldCheck, BookOpen, Check, X, Flag, ShieldAlert, Clock, Award, ArrowRight, MessageSquareText 
 } from 'lucide-react';
 import Editor from '@monaco-editor/react';
 import { getReturnUrl } from '../config/constants';
@@ -9,6 +9,103 @@ import { CenteredFooter } from '../components/common/CenteredFooter';
 import { ObjectionModal } from '../components/verification/ObjectionModal';
 import { buildWebPreviewSrcDoc } from '../utils/webPreviewBuilder';
 import { calculateMccQuestionScore } from '../utils/mccScoring';
+
+function renderInlineFeedbackTokens(text, keyPrefix) {
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={`${keyPrefix}-b-${i}`} style={{ color: '#0f172a', fontWeight: 600 }}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={`${keyPrefix}-c-${i}`}
+          style={{
+            fontFamily: 'Consolas, Monaco, "Courier New", monospace',
+            fontSize: '8.4pt',
+            backgroundColor: '#f1f5f9',
+            color: '#0f172a',
+            padding: '1px 5px',
+            borderRadius: '3px',
+            border: '1px solid #e2e8f0'
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={`${keyPrefix}-t-${i}`}>{part}</React.Fragment>;
+  });
+}
+
+function ExaminerFeedbackBody({ feedback }) {
+  const lines = String(feedback || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map(l => l.trimEnd());
+
+  const blocks = [];
+  let listItems = [];
+  let listOrdered = false;
+
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    const Tag = listOrdered ? 'ol' : 'ul';
+    blocks.push(
+      <Tag
+        key={`list-${blocks.length}`}
+        style={{
+          margin: '6px 0 8px 0',
+          paddingLeft: '20px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '4px',
+          color: '#334155',
+          fontSize: '9pt',
+          lineHeight: 1.55
+        }}
+      >
+        {listItems.map((item, idx) => (
+          <li key={idx}>{renderInlineFeedbackTokens(item, `li-${blocks.length}-${idx}`)}</li>
+        ))}
+      </Tag>
+    );
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushList();
+      return;
+    }
+    const bulletMatch = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+    const orderedMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+
+    if (bulletMatch) {
+      if (listItems.length > 0 && listOrdered) flushList();
+      listOrdered = false;
+      listItems.push(bulletMatch[1]);
+      return;
+    }
+    if (orderedMatch) {
+      if (listItems.length > 0 && !listOrdered) flushList();
+      listOrdered = true;
+      listItems.push(orderedMatch[1]);
+      return;
+    }
+
+    flushList();
+    blocks.push(
+      <p key={`p-${idx}`} style={{ margin: '0 0 6px 0', color: '#334155', fontSize: '9pt', lineHeight: 1.6 }}>
+        {renderInlineFeedbackTokens(trimmed, `p-${idx}`)}
+      </p>
+    );
+  });
+  flushList();
+
+  return <div style={{ display: 'flex', flexDirection: 'column' }}>{blocks}</div>;
+}
 
 export function VerificationReviewView({
   candidate,
@@ -867,6 +964,98 @@ export function VerificationReviewView({
                       />
                     </div>
                   )}
+
+                  {/* Examiner Feedback Panel for Web Coding Questions */}
+                  {(() => {
+                    const aiEval = ans.aiEvaluation || null;
+                    const aiDone = Boolean(aiEval && (aiEval.isEvaluated === true || aiEval.status === 'completed'));
+                    const feedbackText = String(aiEval?.feedback || '').trim();
+                    const aiPending = Boolean(!aiDone && (aiEval?.status === 'pending' || aiEval?.status === 'evaluating') && !ans.isManuallyGraded);
+                    const panelAdjusted = Boolean(
+                      aiDone &&
+                      aiEval?.score !== undefined &&
+                      (ans.isManuallyGraded || (obj && (obj.status === 'resolved' || obj.status === 'resolved_accepted'))) &&
+                      Number(qScore) !== Number(aiEval.score)
+                    );
+
+                    if (!((aiDone && feedbackText) || aiPending)) return null;
+
+                    return (
+                      <div style={{
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #cbd5e1',
+                        borderLeft: '3px solid #3b5998',
+                        borderRadius: '6px',
+                        padding: '14px 18px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px'
+                      }}>
+                        <div style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          paddingBottom: '8px',
+                          borderBottom: '1px solid #e2e8f0'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <MessageSquareText size={15} style={{ color: '#3b5998', flexShrink: 0 }} />
+                            <span style={{ fontSize: '9.5pt', fontWeight: 'bold', color: '#0f172a', letterSpacing: '0.2px' }}>
+                              Examiner Feedback
+                            </span>
+                          </div>
+                          {aiDone && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span style={{
+                                fontSize: '8pt',
+                                fontWeight: '600',
+                                color: '#1e3a8a',
+                                backgroundColor: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                padding: '2px 8px',
+                                borderRadius: '4px'
+                              }}>
+                                Marks Awarded: {qScore} / {q.points} Points
+                              </span>
+                              {aiEval?.evaluatedAt && (
+                                <span style={{ fontSize: '7.5pt', color: '#64748b' }}>
+                                  Evaluated {new Date(aiEval.evaluatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {aiDone && feedbackText ? (
+                          <div style={{
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '5px',
+                            padding: '12px 14px'
+                          }}>
+                            <ExaminerFeedbackBody feedback={feedbackText} />
+                            {panelAdjusted && (
+                              <div style={{
+                                marginTop: '8px',
+                                paddingTop: '8px',
+                                borderTop: '1px dashed #cbd5e1',
+                                fontSize: '8pt',
+                                color: '#475569'
+                              }}>
+                                Note: Final awarded score was updated to <strong>{qScore} / {q.points} Points</strong> following Examination Panel review.
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '8.8pt', color: '#64748b', fontStyle: 'italic' }}>
+                            Evaluation remarks are currently being finalized for this solution.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

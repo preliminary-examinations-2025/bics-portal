@@ -15,25 +15,115 @@ const CandidateSchema = new mongoose.Schema({
     registrationStatus: { type: String, default: 'Pending' }, // 'Pending', 'Approved', 'Rejected'
     registeredCourses: [String],
     registrationData: {
+        legalName: String,
         preferredName: String,
         dob: String,
+        gender: String,
+        bloodGroup: String,
+        nationality: String,
+        motherTongue: String,
+        abcApaarId: String,
+        govtIdType: String,
+        govtIdLast4: String,
         permanentAddress: String,
         localAddress: String,
         billingAddress: String,
+        residenceType: String,
+        hostelBlockOrPgDetails: String,
+        structuredAddresses: {
+            permanent: { type: mongoose.Schema.Types.Mixed, default: {} },
+            local: { type: mongoose.Schema.Types.Mixed, default: {} },
+            billing: { type: mongoose.Schema.Types.Mixed, default: {} }
+        },
+        parents: {
+            fatherName: String,
+            fatherOccupation: String,
+            fatherPhone: String,
+            motherName: String,
+            motherOccupation: String,
+            motherPhone: String
+        },
         emergencyContact: {
             name: String,
             relationship: String,
             address: String,
-            phone: String
+            phone: String,
+            email: String
         },
         personalPhone: String,
+        alternatePhone: String,
         personalEmail: String,
         collegeEmail: String,
+        academics: {
+            classX: {
+                board: String,
+                school: String,
+                passingYear: String,
+                scoreType: String,
+                scoreValue: String
+            },
+            classXII: {
+                board: String,
+                stream: String,
+                institution: String,
+                passingYear: String,
+                scoreType: String,
+                scoreValue: String
+            },
+            admissionMode: String,
+            priorComputingSkills: [String]
+        },
+        accommodations: {
+            required: { type: Boolean, default: false },
+            details: String
+        },
+        medicalNotes: String,
+        technicalProfile: {
+            hasPersonalLaptop: String,
+            preferredOs: String,
+            githubHandle: String
+        },
         photoUrl: String,
         signatureUrl: String,
-        undertakingUrl: String
+        undertakingUrl: String,
+        supportingDocUrl: String,
+        semesterCode: String,
+        semesterName: String,
+        totalCredits: { type: Number, default: 0 },
+        undertakingRefId: String,
+        courseSnapshot: [{
+            courseCode: String,
+            courseName: String,
+            courseType: { type: String, default: 'theory' },
+            credits: { type: Number, default: 4 },
+            examMode: String,
+            isRepeatCourse: { type: Boolean, default: false },
+            originSemesterCode: String
+        }]
+    },
+    registrationDraft: {
+        type: mongoose.Schema.Types.Mixed,
+        default: null
     },
     referencePhotoUrl: { type: String, default: '' },
+    pendingVerificationEmail: { type: String, default: '' },
+    registrationEmailVerified: { type: Boolean, default: false },
+    registrationVerifiedCollegeEmail: { type: String, default: '' },
+    registrationEmailVerifiedAt: { type: Date },
+    registrationSecurityMetadata: {
+        type: new mongoose.Schema({
+            clientTelemetry: { type: mongoose.Schema.Types.Mixed, default: {} },
+            serverAttestation: { type: mongoose.Schema.Types.Mixed, default: {} },
+            acceptedTermsVersion: { type: String, default: '' },
+            acceptedTermsAt: { type: Date }
+        }, { _id: false }),
+        default: () => ({})
+    },
+    registrationReview: {
+        reviewedAt: { type: Date },
+        reviewedBy: { type: String, default: '' },
+        remarks: { type: String, default: '' }
+    },
     midSemFeedback: { type: Map, of: [String], default: {} },
     endSemFeedback: { type: Map, of: [String], default: {} },
     midSemLedgerUrl: { type: String, default: '' },
@@ -156,6 +246,7 @@ CandidateSchema.set('toJSON', {
     transform: (doc, ret) => {
         delete ret.password;
         delete ret.verificationCode;
+        delete ret.pendingVerificationEmail;
         delete ret.taNormalizedContestMarks; // strictly internal for TA evaluation
         return ret;
     }
@@ -165,6 +256,7 @@ CandidateSchema.set('toObject', {
     transform: (doc, ret) => {
         delete ret.password;
         delete ret.verificationCode;
+        delete ret.pendingVerificationEmail;
         delete ret.taNormalizedContestMarks; // strictly internal for TA evaluation
         return ret;
     }

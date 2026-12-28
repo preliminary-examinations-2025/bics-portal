@@ -180,8 +180,11 @@ async function runReadinessAudit(semesterCode = null) {
             courseBlockers.push(`Marks ledger for ${c.courseCode} is UNLOCKED (must be locked after verification)`);
         }
 
-        // Check counterfoils pending approval
-        const pendingCfs = counterfoils.filter(cf => cf.courseCode === c.courseCode && cf.status === 'pending_approval');
+        // Check counterfoils pending approval (scoped to target semester)
+        const pendingCfs = counterfoils.filter(cf => {
+            const cfSem = String(cf.semesterCode || 'SEM-1').trim().toUpperCase();
+            return cf.courseCode === c.courseCode && cfSem === targetSem && cf.status === 'pending_approval';
+        });
         if (pendingCfs.length > 0) {
             courseBlockers.push(`${pendingCfs.length} written counterfoil submission(s) pending approval in ${c.courseCode}`);
         }

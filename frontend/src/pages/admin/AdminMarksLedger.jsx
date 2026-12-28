@@ -118,7 +118,7 @@ function calculateLiveStudentEntry(m, courseType) {
 
   // MST
   let scaledMst = 0;
-  const wMst = Math.min(40, Math.max(0, Number(m.mstWritten || 0)));
+  const wMst = m.mstWrittenStatus === 'rejected' ? 0 : Math.min(40, Math.max(0, Number(m.mstWritten || 0)));
   if (isTheory) {
     scaledMst = truncateToTwoDigits((wMst / 40) * 30);
   } else {
@@ -129,7 +129,7 @@ function calculateLiveStudentEntry(m, courseType) {
 
   // ESE
   let scaledEse = 0;
-  const wEse = Math.min(100, Math.max(0, Number(m.eseWritten || 0)));
+  const wEse = m.eseWrittenStatus === 'rejected' ? 0 : Math.min(100, Math.max(0, Number(m.eseWritten || 0)));
   if (isTheory) {
     scaledEse = truncateToTwoDigits((wEse / 100) * 50);
   } else {
@@ -428,6 +428,8 @@ export default function AdminMarksLedger() {
             cloned[parent][child] = numVal;
           } else {
             cloned[path] = numVal;
+            if (path === 'mstWritten') cloned.mstWrittenStatus = 'manual';
+            if (path === 'eseWritten') cloned.eseWrittenStatus = 'manual';
           }
 
           return calculateLiveStudentEntry(cloned, prev.courseType);
@@ -1793,6 +1795,10 @@ export default function AdminMarksLedger() {
                         <span style={{ backgroundColor: '#fefce8', color: '#854d0e', border: '1px solid #fef08a', padding: '1px 6px', borderRadius: '3px', fontSize: '7.5pt', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                           <AlertTriangle size={10} /> Pending
                         </span>
+                      ) : sm.mstWrittenStatus === 'rejected' ? (
+                        <span style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '1px 6px', borderRadius: '3px', fontSize: '7.5pt', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <AlertTriangle size={10} /> Rejected
+                        </span>
                       ) : (
                         <span style={{ backgroundColor: '#f8fafc', color: '#475569', border: '1px solid #cbd5e1', padding: '1px 6px', borderRadius: '3px', fontSize: '7.5pt', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                           <Edit3 size={10} /> Manual
@@ -1912,6 +1918,10 @@ export default function AdminMarksLedger() {
                       ) : sm.eseWrittenStatus === 'pending_approval' ? (
                         <span style={{ backgroundColor: '#fefce8', color: '#854d0e', border: '1px solid #fef08a', padding: '1px 6px', borderRadius: '3px', fontSize: '7.5pt', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                           <AlertTriangle size={10} /> Pending
+                        </span>
+                      ) : sm.eseWrittenStatus === 'rejected' ? (
+                        <span style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '1px 6px', borderRadius: '3px', fontSize: '7.5pt', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <AlertTriangle size={10} /> Rejected
                         </span>
                       ) : (
                         <span style={{ backgroundColor: '#f8fafc', color: '#475569', border: '1px solid #cbd5e1', padding: '1px 6px', borderRadius: '3px', fontSize: '7.5pt', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>

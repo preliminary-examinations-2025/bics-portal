@@ -681,18 +681,20 @@ function CounterfoilApprovalsCard() {
                 <td colSpan="7" style={{ textAlign: 'center', padding: '20px', color: '#64748b' }}>No candidate counterfoil submissions found.</td>
               </tr>
             ) : (
-              counterfoils.map(cf => (
-                <tr key={cf._id || cf.id}>
+              counterfoils.map(cf => {
+                const rowId = cf._id || cf.id;
+                return (
+                <tr key={rowId}>
                   <td>
                     <strong>{cf.studentName}</strong>
-                    <div style={{ fontFamily: 'Fira Code, monospace', fontSize: '8pt', color: '#0284c7' }}>{cf.studentId}</div>
+                    <div style={{ fontFamily: 'Fira Code, monospace', fontSize: '8pt', color: '#1e40af' }}>{cf.studentId}</div>
                   </td>
                   <td>
-                    <strong>{cf.courseCode}</strong>
+                    <strong>{cf.courseCode}</strong> <span style={{ fontSize: '7pt', color: '#475569', backgroundColor: '#f1f5f9', padding: '1px 4px', borderRadius: '3px' }}>{cf.semesterCode || 'SEM-1'}</span>
                     <div style={{ fontSize: '8pt', color: '#64748b' }}>{cf.courseName}</div>
                   </td>
                   <td>
-                    <span style={{ fontSize: '8pt', fontWeight: 'bold', textTransform: 'uppercase', color: cf.examType === 'midsem' ? '#0284c7' : '#0369a1', backgroundColor: '#f0f9ff', padding: '2px 6px', borderRadius: '4px' }}>
+                    <span style={{ fontSize: '8pt', fontWeight: 'bold', textTransform: 'uppercase', color: cf.examType === 'midsem' ? '#1e40af' : '#0369a1', backgroundColor: '#f0f9ff', padding: '2px 6px', borderRadius: '4px' }}>
                       {cf.examType === 'midsem' ? 'MST (Midsem)' : 'ESE (Endsem)'}
                     </span>
                   </td>
@@ -724,25 +726,25 @@ function CounterfoilApprovalsCard() {
                       <input
                         type="text"
                         placeholder="Admin remarks..."
-                        disabled={processingId === cf._id}
-                        value={actionRemarks[cf._id] !== undefined ? actionRemarks[cf._id] : (cf.adminRemarks || '')}
-                        onChange={e => setActionRemarks({ ...actionRemarks, [cf._id]: e.target.value })}
+                        disabled={processingId === rowId}
+                        value={actionRemarks[rowId] !== undefined ? actionRemarks[rowId] : (cf.adminRemarks || '')}
+                        onChange={e => setActionRemarks({ ...actionRemarks, [rowId]: e.target.value })}
                         style={{ fontSize: '8pt', padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1' }}
                       />
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <button
-                          disabled={processingId === cf._id || cf.status === 'approved'}
-                          onClick={() => handleAction(cf._id, 'approved')}
-                          className="cf-btn-primary"
-                          style={{ padding: '2px 8px', fontSize: '8pt', backgroundColor: '#0284c7' }}
+                          disabled={processingId === rowId || cf.status === 'approved'}
+                          onClick={() => handleAction(rowId, 'approved')}
+                          className="cf-btn-secondary"
+                          style={{ padding: '2px 8px', fontSize: '8pt', backgroundColor: '#f0fdf4', color: '#166534', borderColor: '#bbf7d0' }}
                         >
                           Approve
                         </button>
                         <button
-                          disabled={processingId === cf._id}
-                          onClick={() => handleAction(cf._id, 'rejected')}
+                          disabled={processingId === rowId || cf.status === 'rejected'}
+                          onClick={() => handleAction(rowId, 'rejected')}
                           className="cf-btn-secondary"
-                          style={{ padding: '2px 8px', fontSize: '8pt', color: '#b91c1c', borderColor: '#fca5a5' }}
+                          style={{ padding: '2px 8px', fontSize: '8pt', backgroundColor: '#fef2f2', color: '#b91c1c', borderColor: '#fca5a5' }}
                         >
                           Reject
                         </button>
@@ -750,7 +752,8 @@ function CounterfoilApprovalsCard() {
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

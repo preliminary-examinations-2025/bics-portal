@@ -3491,7 +3491,21 @@ router.get('/evaluation/:id', requireAuth, async (req, res) => {
                 evaluation: submission.evaluation,
                 reevaluation: submission.reevaluation,
                 objections: submission.objections || [],
-                answers: submission.answers || []
+                answers: (submission.answers || []).map(rawAns => {
+                    const a = (rawAns && typeof rawAns.toObject === 'function') ? rawAns.toObject() : { ...rawAns };
+                    if (a.aiEvaluation && typeof a.aiEvaluation === 'object') {
+                        a.aiEvaluation = {
+                            isEvaluated: Boolean(a.aiEvaluation.isEvaluated),
+                            status: a.aiEvaluation.status || 'pending',
+                            evaluatedAt: a.aiEvaluation.evaluatedAt || null,
+                            score: a.aiEvaluation.score,
+                            maxScore: a.aiEvaluation.maxScore,
+                            percentage: a.aiEvaluation.percentage,
+                            feedback: a.aiEvaluation.feedback || ''
+                        };
+                    }
+                    return a;
+                })
             }
         });
     } catch (err) {

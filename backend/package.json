@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/full_codebase_smoke_check.test.js && node tests/marks_ledger_calculations.test.js && node tests/results_subsystem.test.js && node tests/transcripts_and_re_ese.test.js"
+    "test": "node tests/full_codebase_smoke_check.test.js && node tests/marks_ledger_calculations.test.js && node tests/results_subsystem.test.js && node tests/transcripts_and_re_ese.test.js && node tests/registration_wizard_flow.test.js"
   },
   "engines": {
     "node": ">=20.19.0 || >=22.0.0"

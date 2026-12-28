@@ -13,6 +13,11 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL, pending_approval, approved, rejected
   const [examTypeFilter, setExamTypeFilter] = useState('ALL'); // ALL, midsem, endsem
+  const [semesterFilter, setSemesterFilter] = useState('ALL');
+
+  const semesterOptions = Array.from(new Set(
+    counterfoils.map(cf => String(cf.semesterCode || 'SEM-1').trim().toUpperCase())
+  )).sort();
 
   const fetchCounterfoils = async () => {
     try {
@@ -70,8 +75,10 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
 
     const matchesStatus = statusFilter === 'ALL' || cf.status === statusFilter;
     const matchesExamType = examTypeFilter === 'ALL' || cf.examType === examTypeFilter;
+    const cfSem = String(cf.semesterCode || 'SEM-1').trim().toUpperCase();
+    const matchesSemester = semesterFilter === 'ALL' || cfSem === semesterFilter;
 
-    return matchesSearch && matchesStatus && matchesExamType;
+    return matchesSearch && matchesStatus && matchesExamType && matchesSemester;
   });
 
   const pendingCount = counterfoils.filter(c => c.status === 'pending_approval').length;
@@ -210,8 +217,8 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
           </button>
         </div>
 
-        {/* Search & Exam Type Filter */}
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
+        {/* Search, Exam Type & Semester Filters */}
+        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '12px' }}>
           <div style={{ position: 'relative' }}>
             <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
             <input
@@ -232,6 +239,17 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
             <option value="ALL">Filter by Exam: All Types</option>
             <option value="midsem">MST (Mid-Semester Test)</option>
             <option value="endsem">ESE (End-Semester Exam)</option>
+          </select>
+
+          <select
+            className="cf-input"
+            value={semesterFilter}
+            onChange={e => setSemesterFilter(e.target.value)}
+          >
+            <option value="ALL">All Semesters</option>
+            {semesterOptions.map(sem => (
+              <option key={sem} value={sem}>{sem}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -270,14 +288,20 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
                   </td>
                 </tr>
               ) : (
-                filteredCounterfoils.map(cf => (
-                  <tr key={cf._id || cf.id}>
+                filteredCounterfoils.map(cf => {
+                  const rowId = cf._id || cf.id;
+                  const semCode = String(cf.semesterCode || 'SEM-1').trim().toUpperCase();
+                  return (
+                  <tr key={rowId}>
                     <td>
                       <strong style={{ color: '#0f172a' }}>{cf.studentName}</strong>
-                      <div style={{ fontFamily: 'Fira Code, monospace', fontSize: '8pt', color: '#0284c7', marginTop: '2px' }}>{cf.studentId}</div>
+                      <div style={{ fontFamily: 'Fira Code, monospace', fontSize: '8pt', color: '#1e40af', marginTop: '2px' }}>{cf.studentId}</div>
                     </td>
                     <td>
-                      <strong style={{ color: '#002147' }}>{cf.courseCode}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <strong style={{ color: '#002147' }}>{cf.courseCode}</strong>
+                        <span style={{ fontSize: '7pt', fontWeight: 'bold', color: '#475569', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', padding: '1px 5px', borderRadius: '4px' }}>{semCode}</span>
+                      </div>
                       <div style={{ fontSize: '8pt', color: '#64748b', marginTop: '2px' }}>{cf.courseName}</div>
                     </td>
                     <td>
@@ -285,7 +309,7 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
                         fontSize: '8pt',
                         fontWeight: 'bold',
                         textTransform: 'uppercase',
-                        color: cf.examType === 'midsem' ? '#0284c7' : '#0369a1',
+                        color: cf.examType === 'midsem' ? '#1e40af' : '#0369a1',
                         backgroundColor: '#f0f9ff',
                         border: '1px solid #bae6fd',
                         padding: '2px 6px',
@@ -322,25 +346,25 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
                         <input
                           type="text"
                           placeholder="Admin remarks..."
-                          disabled={processingId === cf._id}
-                          value={actionRemarks[cf._id] !== undefined ? actionRemarks[cf._id] : (cf.adminRemarks || '')}
-                          onChange={e => setActionRemarks({ ...actionRemarks, [cf._id]: e.target.value })}
+                          disabled={processingId === rowId}
+                          value={actionRemarks[rowId] !== undefined ? actionRemarks[rowId] : (cf.adminRemarks || '')}
+                          onChange={e => setActionRemarks({ ...actionRemarks, [rowId]: e.target.value })}
                           style={{ fontSize: '8.5pt', padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1' }}
                         />
                         <div style={{ display: 'flex', gap: '6px' }}>
                           <button
-                            disabled={processingId === cf._id || cf.status === 'approved'}
-                            onClick={() => handleAction(cf._id, 'approved')}
-                            className="cf-btn-primary"
-                            style={{ padding: '3px 10px', fontSize: '8.5pt', backgroundColor: '#0284c7' }}
+                            disabled={processingId === rowId || cf.status === 'approved'}
+                            onClick={() => handleAction(rowId, 'approved')}
+                            className="cf-btn-secondary"
+                            style={{ padding: '3px 10px', fontSize: '8.5pt', backgroundColor: '#f0fdf4', color: '#166534', borderColor: '#bbf7d0' }}
                           >
                             Approve
                           </button>
                           <button
-                            disabled={processingId === cf._id}
-                            onClick={() => handleAction(cf._id, 'rejected')}
+                            disabled={processingId === rowId || cf.status === 'rejected'}
+                            onClick={() => handleAction(rowId, 'rejected')}
                             className="cf-btn-secondary"
-                            style={{ padding: '3px 10px', fontSize: '8.5pt', color: '#b91c1c', borderColor: '#fca5a5' }}
+                            style={{ padding: '3px 10px', fontSize: '8.5pt', backgroundColor: '#fef2f2', color: '#b91c1c', borderColor: '#fca5a5' }}
                           >
                             Reject
                           </button>
@@ -348,7 +372,8 @@ export default function AdminCounterfoilView({ systemConfig, setSystemConfig, ha
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

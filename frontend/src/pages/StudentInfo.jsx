@@ -230,7 +230,7 @@ export default function StudentInfo({ studentProfile, courses = [] }) {
                 <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '7px 0', width: '150px', color: '#64748b', fontWeight: '500' }}>Full Legal Name:</td>
                   <td style={{ padding: '7px 0', color: '#0f172a', fontWeight: 'bold', fontSize: '10.5pt' }}>
-                    {studentProfile.name || regData.preferredName || 'Candidate'}
+                    {regData.legalName || studentProfile.name || regData.preferredName || 'Candidate'}
                   </td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -296,6 +296,21 @@ export default function StudentInfo({ studentProfile, courses = [] }) {
                   <td style={{ padding: '7px 0', color: '#64748b', fontWeight: '500' }}>Institutional College Email:</td>
                   <td style={{ padding: '7px 0', color: '#334155' }}>
                     {regData.collegeEmail || 'Not Provided'}
+                    {studentProfile.registrationEmailVerified &&
+                      String(studentProfile.registrationVerifiedCollegeEmail || '').trim().toLowerCase() === String(regData.collegeEmail || '').trim().toLowerCase() && (
+                        <span style={{
+                          marginLeft: '8px',
+                          padding: '1px 7px',
+                          borderRadius: '999px',
+                          fontSize: '7pt',
+                          fontWeight: '600',
+                          backgroundColor: '#f0fdf4',
+                          color: '#166534',
+                          border: '1px solid #bbf7d0'
+                        }}>
+                          OTP Verified
+                        </span>
+                      )}
                     {regData.collegeEmail && (
                       <button
                         type="button"
@@ -389,7 +404,7 @@ export default function StudentInfo({ studentProfile, courses = [] }) {
             <span>1. Registered Academic Courses &amp; Curriculum Ledger</span>
           </div>
           <div style={{ fontSize: '7.5pt', color: '#64748b' }}>
-            Official Syllabus Allocation • 6 Registered Courses
+            Official Syllabus Allocation • {ACADEMIC_COURSES.length} Registered Courses
           </div>
         </div>
 
@@ -457,10 +472,10 @@ export default function StudentInfo({ studentProfile, courses = [] }) {
                   Total Enrolled Curriculum Units
                 </td>
                 <td style={{ padding: '8px 10px', textAlign: 'center', color: '#0f172a' }}>
-                  24.0
+                  {(regData.totalCredits || ACADEMIC_COURSES.reduce((acc, c) => acc + (parseFloat(c.credits) || 0), 0)).toFixed(1)}
                 </td>
                 <td colSpan={2} style={{ padding: '8px 10px', color: '#64748b', fontSize: '7.5pt' }}>
-                  6 Courses (4 Theory + 2 Practical Labs @ 4.0 Credits each)
+                  {ACADEMIC_COURSES.length} Course(s) ({regData.semesterName || regData.semesterCode || 'Active Semester'})
                 </td>
               </tr>
             </tfoot>
@@ -514,6 +529,39 @@ export default function StudentInfo({ studentProfile, courses = [] }) {
                   {regData.emergencyContact?.phone || 'Not Provided'}
                 </td>
               </tr>
+              {(regData.gender || regData.bloodGroup || regData.abcApaarId || regData.residenceType) && (
+                <tr style={{ borderTop: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '8px 0', color: '#64748b', fontWeight: '500' }}>Demographics &amp; Blood Group:</td>
+                  <td style={{ padding: '8px 0', color: '#0f172a' }}>
+                    {[regData.gender, regData.bloodGroup ? `Blood: ${regData.bloodGroup}` : '', regData.residenceType].filter(Boolean).join(' • ') || '—'}
+                  </td>
+                  <td style={{ padding: '8px 0', color: '#64748b', fontWeight: '500' }}>ABC / APAAR ID:</td>
+                  <td style={{ padding: '8px 0', color: '#0f172a' }}>{regData.abcApaarId || 'Not Linked'}</td>
+                </tr>
+              )}
+              {(regData.parents?.fatherName || regData.parents?.motherName) && (
+                <tr style={{ borderTop: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '8px 0', color: '#64748b', fontWeight: '500' }}>Father&apos;s / Parent 1 Name:</td>
+                  <td style={{ padding: '8px 0', color: '#0f172a' }}>
+                    {regData.parents?.fatherName || '—'} {regData.parents?.fatherPhone ? `(${regData.parents.fatherPhone})` : ''}
+                  </td>
+                  <td style={{ padding: '8px 0', color: '#64748b', fontWeight: '500' }}>Mother&apos;s / Parent 2 Name:</td>
+                  <td style={{ padding: '8px 0', color: '#0f172a' }}>
+                    {regData.parents?.motherName || '—'} {regData.parents?.motherPhone ? `(${regData.parents.motherPhone})` : ''}
+                  </td>
+                </tr>
+              )}
+              {(regData.academics?.classX?.board || regData.academics?.classXII?.board) && (
+                <tr style={{ borderTop: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '8px 0', color: '#64748b', fontWeight: '500' }}>Qualifying Education:</td>
+                  <td colSpan={3} style={{ padding: '8px 0', color: '#0f172a' }}>
+                    Class X: {regData.academics?.classX?.board || '—'} ({regData.academics?.classX?.passingYear || '—'}, {regData.academics?.classX?.scoreValue || '—'})
+                    {'   |   '}
+                    Class XII: {regData.academics?.classXII?.board || '—'} • {regData.academics?.classXII?.stream || ''} ({regData.academics?.classXII?.passingYear || '—'}, {regData.academics?.classXII?.scoreValue || '—'})
+                    {regData.accommodations?.required ? `   |   Accommodation: ${regData.accommodations.details || 'Requested'}` : ''}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
